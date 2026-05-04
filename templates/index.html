@@ -1,0 +1,1454 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Satıyorum Sattım | Açık Artırma</title>
+    <link rel="shortcut icon" href="{{ url_for('static', filename='favicons/favicon.ico') }}">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    
+    <style>
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #ffedd5; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #fed7aa; }
+        .submenu { max-height: 0; overflow: hidden; transition: max-height 0.3s ease-out; }
+        .submenu.open { max-height: 800px; }
+        .rotate-icon { transition: transform 0.3s; }
+        .open .rotate-icon { transform: rotate(180deg); }
+        .cat-count { font-size: 0.75rem; color: #9ca3af; margin-left: auto; font-weight: normal; }
+        #sidebar { transition: transform 0.3s ease-in-out; }
+        .sidebar-closed { transform: translateX(-100%); }
+        .sidebar-open { transform: translateX(0); }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800">
+    {% if maintenance_mode %}
+    <div class="fixed inset-0 z-[200] bg-indigo-950 text-white flex items-center justify-center p-6">
+        <div class="max-w-md text-center">
+            <i class="fa-solid fa-screwdriver-wrench text-5xl text-orange-300 mb-5"></i>
+            <h1 class="text-3xl font-black mb-3">Bakım Modu</h1>
+            <p class="text-sm text-indigo-100">Site geçici olarak bakıma alındı. Adminler panelden bakım modunu kapatabilir.</p>
+            <a href="/logout" class="inline-block mt-6 bg-white text-indigo-950 px-5 py-3 rounded-xl text-sm font-black">Çıkış Yap</a>
+        </div>
+    </div>
+    {% endif %}
+
+    <div id="sidebar-overlay" onclick="toggleSidebar()" class="fixed inset-0 bg-black/50 z-[60] hidden"></div>
+    <aside id="sidebar" class="fixed left-0 top-0 h-full w-72 bg-white shadow-2xl z-[70] sidebar-closed flex flex-col">
+        <div class="p-6 flex justify-between items-center border-b">
+            <h2 class="text-xl font-black text-orange-600">MENÜ</h2>
+            <button onclick="toggleSidebar()" class="text-gray-500 hover:text-orange-600"><i class="fa-solid fa-xmark text-2xl"></i></button>
+        </div>
+        <div class="flex-1 overflow-y-auto custom-scrollbar p-4">
+            <div class="grid grid-cols-4 gap-2 mb-6">
+                <button onclick="showMainPage(); selectCategory(null, 'Tümü'); toggleSidebar();" class="flex flex-col items-center justify-center p-3 hover:bg-orange-50 rounded-xl border border-gray-100 transition group">
+                    <i class="fa-solid fa-house text-orange-600 text-lg mb-1 group-hover:scale-110 transition"></i>
+                    <span class="text-[10px] font-bold text-gray-600">Ana Sayfa</span>
+                </button>
+                <button onclick="filterMyProducts(); toggleSidebar();" class="flex flex-col items-center justify-center p-3 hover:bg-orange-50 rounded-xl border border-gray-100 transition group">
+                    <i class="fa-solid fa-box text-orange-600 text-lg mb-1 group-hover:scale-110 transition"></i>
+                    <span class="text-[10px] font-bold text-gray-600">Ürünlerim</span>
+                </button>
+                <button onclick="filterMyBids(); toggleSidebar();" class="flex flex-col items-center justify-center p-3 hover:bg-orange-50 rounded-xl border border-gray-100 transition group">
+                    <i class="fa-solid fa-gavel text-orange-600 text-lg mb-1 group-hover:scale-110 transition"></i>
+                    <span class="text-[10px] font-bold text-gray-600">Tekliflerim</span>
+                </button>
+                <button onclick="filterFavorites(); toggleSidebar();" class="flex flex-col items-center justify-center p-3 hover:bg-orange-50 rounded-xl border border-gray-100 transition group">
+                    <i class="fa-solid fa-heart text-orange-600 text-lg mb-1 group-hover:scale-110 transition"></i>
+                    <span class="text-[10px] font-bold text-gray-600">Favoriler</span>
+                </button>
+            </div>
+            <nav class="space-y-1" id="sidebar-nav"></nav>
+        </div>
+    </aside>
+
+    <div id="main-page">
+        <nav class="bg-orange-600 text-white shadow-lg sticky top-0 z-50">
+            <div class="container mx-auto px-4 py-3 flex flex-wrap justify-between items-center gap-4">
+                <div class="flex items-center gap-4">
+                    <button onclick="toggleSidebar()" class="text-2xl hover:text-orange-950 transition"><i class="fa-solid fa-bars"></i></button>
+                    <h1 class="text-2xl font-bold cursor-pointer" onclick="location.reload()">SATIYORUM<span class="text-orange-950">SATTIM</span></h1>
+                </div>
+                <div class="relative flex-1 max-w-md mx-4">
+                    <input type="text" id="search-input" onkeyup="handleSearch()" placeholder="Ürün ara..." class="w-full bg-orange-700 text-white placeholder-orange-200 border-none rounded-lg py-2 px-10 focus:ring-2 focus:ring-orange-300 outline-none transition">
+                    <i class="fa-solid fa-magnifying-glass absolute left-3 top-3 text-orange-200"></i>
+                </div>
+                <div class="flex items-center gap-3">
+                    {% if current_user.is_authenticated %}
+                        <div class="relative">
+                            <button onclick="toggleNotifications()" class="relative bg-orange-700 hover:bg-orange-800 text-white w-10 h-10 rounded-lg transition" title="Bildirimler">
+                                <i class="fa-solid fa-bell"></i>
+                                <span id="notification-count" class="hidden absolute -top-1 -right-1 bg-indigo-900 text-white text-[10px] min-w-5 h-5 px-1 rounded-full font-black items-center justify-center"></span>
+                            </button>
+                            <div id="notification-panel" class="hidden absolute right-0 top-12 w-80 bg-white text-gray-800 rounded-2xl shadow-2xl border border-gray-100 overflow-hidden z-[90]">
+                                <div class="p-4 border-b flex items-center justify-between">
+                                    <p class="font-black text-sm">Bildirimler</p>
+                                    <button onclick="markNotificationsRead()" class="text-[10px] font-black text-orange-600">Okundu yap</button>
+                                </div>
+                                <div id="notification-list" class="max-h-80 overflow-y-auto custom-scrollbar"></div>
+                            </div>
+                        </div>
+                        <button onclick="openProfileModal()" class="bg-white/10 hover:bg-white/20 text-white w-10 h-10 rounded-lg transition" title="Profil">
+                            <i class="fa-solid fa-user"></i>
+                        </button>
+                        <div class="hidden md:flex flex-col items-end mr-2">
+                            <span class="text-[10px] uppercase font-bold text-orange-200">Hoş geldin</span>
+                            <span class="text-xs font-black">{{ current_user.name }}</span>
+                        </div>
+                        {% if is_current_admin %}
+                            <a href="/admin" class="bg-indigo-900 hover:bg-black text-white py-2 px-3 rounded-lg text-xs font-bold transition"><i class="fa-solid fa-user-shield mr-1"></i>Admin Paneli</a>
+                        {% endif %}
+                        <a href="/logout" class="bg-red-500 hover:bg-red-600 text-white py-2 px-3 rounded-lg text-xs font-bold transition">Çıkış</a>
+                    {% else %}
+                        <button onclick="toggleModal('modal-login')" class="text-white hover:text-orange-100 font-bold text-sm transition">Giriş Yap</button>
+                        <button onclick="toggleModal('modal-register')" class="bg-white text-orange-600 hover:bg-orange-50 font-bold py-2 px-4 rounded-lg text-sm transition">Kayıt Ol</button>
+                    {% endif %}
+                    <button onclick="openListingModal()" class="bg-orange-950 hover:bg-black text-white font-bold py-2 px-4 rounded-lg transition"><i class="fa-solid fa-plus mr-2"></i>İlan Ver</button>
+                </div>
+            </div>
+        </nav>
+        {% if active_announcement %}
+        <div class="bg-indigo-950 text-white">
+            <div class="container mx-auto px-4 py-3 flex items-start gap-3">
+                <i class="fa-solid fa-bullhorn text-orange-300 mt-1"></i>
+                <div>
+                    <p class="text-sm font-black">{{ active_announcement.title }}</p>
+                    <p class="text-xs text-indigo-100">{{ active_announcement.message }}</p>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+        <div class="container mx-auto px-4 py-8">
+            <div class="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
+                <h2 id="current-category-title" class="text-2xl font-black text-gray-800 border-l-4 border-orange-600 pl-4 uppercase tracking-tight">Tüm İlanlar</h2>
+                <div class="flex items-center gap-2 bg-white p-1 rounded-xl shadow-sm border border-gray-100">
+                    <button onclick="sortProducts('cheap')" class="whitespace-nowrap px-4 py-2 text-xs font-bold hover:bg-orange-50 rounded-lg transition text-gray-600">En Düşük</button>
+                    <button onclick="sortProducts('expensive')" class="whitespace-nowrap px-4 py-2 text-xs font-bold hover:bg-orange-50 rounded-lg transition text-gray-600">En Yüksek</button>
+                    <button onclick="sortProducts('newest')" class="whitespace-nowrap px-4 py-2 text-xs font-bold hover:bg-orange-50 rounded-lg transition text-gray-600">En Yeni</button>
+                    <button onclick="sortProducts('ending')" class="whitespace-nowrap px-4 py-2 text-xs font-bold hover:bg-orange-50 rounded-lg transition text-gray-600">Süresi Azalan</button>
+                </div>
+            </div>
+            <div class="bg-white border border-gray-100 rounded-2xl p-4 mb-6 shadow-sm">
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                    <input type="number" id="filter-min-price" oninput="applyAdvancedFilters()" class="border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-orange-500" placeholder="Min fiyat">
+                    <input type="number" id="filter-max-price" oninput="applyAdvancedFilters()" class="border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-orange-500" placeholder="Max fiyat">
+                    <select id="filter-status" onchange="applyAdvancedFilters()" class="border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-orange-500">
+                        <option value="">Tüm durumlar</option>
+                        <option value="active">Aktif</option>
+                        <option value="completed">Satıldı</option>
+                        <option value="pending">Onay sürecinde</option>
+                    </select>
+                    <input type="text" id="filter-location" oninput="applyAdvancedFilters()" class="border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-orange-500" placeholder="Şehir / ilçe">
+                    <button onclick="clearAdvancedFilters()" class="bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl px-3 py-2 text-sm font-black transition"><i class="fa-solid fa-rotate-left mr-2"></i>Temizle</button>
+                </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6" id="product-container"></div>
+        </div>
+    </div>
+
+    <div id="detail-page" class="hidden min-h-screen bg-gray-100 pb-10">
+        <nav class="bg-orange-600 text-white p-4 shadow-lg mb-6 flex items-center gap-4">
+            <button onclick="showMainPage()" class="flex items-center font-bold hover:text-orange-950 transition"><i class="fa-solid fa-arrow-left mr-2"></i> Geri Dön</button>
+        </nav>
+        <div class="container mx-auto px-4 max-w-4xl" id="detail-content"></div>
+    </div>
+
+    <!-- MODALLAR -->
+    <div id="modal-login" class="fixed inset-0 bg-black/60 hidden flex items-center justify-center z-[100] p-4 backdrop-blur-sm">
+        <div class="bg-white p-8 rounded-3xl w-full max-w-sm shadow-2xl">
+            <h2 class="text-3xl font-black mb-2 text-orange-600 text-center">Giriş Yap</h2>
+            <div class="space-y-4">
+                <input type="email" id="login-email" class="w-full border-2 border-gray-100 p-3 rounded-xl outline-none focus:border-orange-500 transition" placeholder="E-Posta">
+                <input type="password" id="login-password" class="w-full border-2 border-gray-100 p-3 rounded-xl outline-none focus:border-orange-500 transition" placeholder="Şifre">
+                <p id="login-error" class="hidden text-[12px] text-red-600 font-bold bg-red-50 border border-red-100 rounded-xl px-3 py-2">E-posta veya şifre hatalı.</p>
+                <div class="flex items-center gap-2 px-1">
+                    <input type="checkbox" id="login-remember" class="w-4 h-4 accent-orange-600 cursor-pointer">
+                    <label for="login-remember" class="text-sm text-gray-600 cursor-pointer font-bold">Beni Hatırla</label>
+                </div>
+                <button onclick="submitLogin()" class="w-full bg-orange-600 text-white py-4 rounded-xl font-black hover:bg-orange-700 transition">GİRİŞ YAP</button>
+                <button onclick="toggleModal('modal-login')" class="w-full text-gray-400 text-sm font-bold">Vazgeç</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-register" class="fixed inset-0 bg-black/60 hidden flex items-center justify-center z-[100] p-4 backdrop-blur-sm">
+        <div class="bg-white p-8 rounded-3xl w-full max-w-sm shadow-2xl overflow-y-auto max-h-[90vh]">
+            <h2 class="text-3xl font-black mb-2 text-orange-600 text-center">Kayıt Ol</h2>
+            <div class="space-y-4">
+                <input type="text" id="reg-name" class="w-full border-2 border-gray-100 p-3 rounded-xl outline-none" placeholder="Ad Soyad">
+                <input type="email" id="reg-email" class="w-full border-2 border-gray-100 p-3 rounded-xl outline-none" placeholder="E-Posta">
+                <input type="password" id="reg-password" class="w-full border-2 border-gray-100 p-3 rounded-xl outline-none" placeholder="Şifre">
+                <input type="password" id="reg-password-confirm" class="w-full border-2 border-gray-100 p-3 rounded-xl outline-none" placeholder="Şifre Tekrar">
+                <input type="text" id="reg-phone" class="w-full border-2 border-gray-100 p-3 rounded-xl outline-none" placeholder="Telefon (05xx)">
+                <select id="reg-city" onchange="updateRegDistricts()" class="w-full border-2 border-gray-100 p-3 rounded-xl outline-none">
+                    <option value="">Şehir Seçiniz</option>
+                </select>
+                <select id="reg-district" class="w-full border-2 border-gray-100 p-3 rounded-xl outline-none">
+                    <option value="">İlçe Seçiniz</option>
+                </select>
+                <input type="text" id="reg-neighborhood" class="w-full border-2 border-gray-100 p-3 rounded-xl outline-none" placeholder="Mahalle">
+                
+                <div class="bg-gray-50 p-4 rounded-xl border border-gray-100 text-[10px] text-gray-500 max-h-32 overflow-y-auto custom-scrollbar mb-2">
+                    <p class="font-bold text-gray-700 mb-1">AYDINLATMA VE SORUMLULUK REDDİ METNİ</p>
+                    <p>Bu platform kullanıcılar arası etkileşim sağlayan bir aracıdır. Yapılan satışlardan, ürün teslimatından veya ödemelerden platform sorumlu tutulamaz. Tüm sorumluluk alıcı ve satıcıya aittir. Kayıt olarak bu şartları kabul etmiş sayılırsınız.</p>
+                </div>
+                
+                <div class="flex items-start gap-2 px-1">
+                    <input type="checkbox" id="reg-consent" class="mt-1 w-4 h-4 accent-orange-600 cursor-pointer">
+                    <label for="reg-consent" class="text-[11px] text-gray-600 leading-tight cursor-pointer">
+                        Okudum, anladım. Satışlardan doğacak sorumluluğun taraflara ait olduğunu kabul ediyorum.
+                    </label>
+                </div>
+
+                <button onclick="submitRegister()" class="w-full bg-orange-600 text-white py-4 rounded-xl font-black hover:bg-orange-700 transition">KAYIT OL</button>
+                <button onclick="toggleModal('modal-register')" class="w-full text-gray-400 text-sm font-bold">Vazgeç</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-ilan" class="fixed inset-0 bg-black bg-opacity-50 hidden flex items-center justify-center z-[100] p-4">
+        <div class="bg-white p-6 rounded-2xl w-full max-w-md shadow-2xl overflow-y-auto max-h-[90vh]">
+            <h2 class="text-2xl font-bold mb-4 text-orange-600">Yeni İlan Ver</h2>
+            <div class="space-y-4">
+                <select id="new-cat" onchange="updateSubCategories()" class="w-full border p-3 rounded-lg text-sm outline-none"></select>
+                <select id="new-brand" onchange="showBrandLimit()" class="w-full border p-3 rounded-lg text-sm outline-none"></select>
+                <input type="text" id="new-title" required class="w-full border p-3 rounded-lg outline-none" placeholder="Ürün Başlığı">
+                <textarea
+  id="new-desc"
+  class="w-full border p-3 rounded-lg h-20"
+  style="resize: none; box-sizing: border-box; display: block;"
+  maxlength="1000"
+  placeholder="Açıklama:Max 1000 karakter"></textarea>
+                <div class="flex items-center gap-2 bg-orange-50 p-3 rounded-lg">
+                    <input type="checkbox" id="start-from-one" onchange="handleOneLiraOption(this)" class="w-5 h-5 accent-orange-600">
+                    <span class="text-sm font-bold text-orange-800">1 TL'den Başlat</span>
+                </div>
+                <input type="number" id="new-price" min="1" required class="w-full border p-3 rounded-lg" placeholder="Başlangıç Fiyatı">
+                <select id="new-duration-days" class="w-full border p-3 rounded-lg">
+                    <option value="1">1 Gün</option>
+                    <option value="3">3 Gün</option>
+                    <option value="7" selected>7 Gün</option>
+                    <option value="14">14 Gün</option>
+                    <option value="30">30 Gün</option>
+                </select>
+                <div class="space-y-2">
+                    <p class="text-xs font-bold text-gray-500 uppercase">Resimler (En fazla 5 adet)</p>
+                    <!-- Kapak Fotoğrafı -->
+<label for="img-1" class="text-gray-500 text-[10px] mb-2 block">Resim 1 (Kapak)</label>
+
+<!-- Diğer Resimler -->
+                    <input type="file" accept="image/*" required class="new-img-input w-full border p-2 rounded-lg text-xs" id="img-1">
+<input type="file" accept="image/*" class="new-img-input w-full border p-2 rounded-lg text-xs" id="img-2">
+<input type="file" accept="image/*" class="new-img-input w-full border p-2 rounded-lg text-xs" id="img-3">
+<input type="file" accept="image/*" class="new-img-input w-full border p-2 rounded-lg text-xs" id="img-4">
+<input type="file" accept="image/*" class="new-img-input w-full border p-2 rounded-lg text-xs" id="img-5">
+                    <div id="image-preview-list" class="grid grid-cols-5 gap-2 pt-2"></div>
+                </div>
+                <button onclick="addListing()" class="w-full bg-orange-600 text-white py-3 rounded-lg font-bold">Yayınla</button>
+                <button onclick="toggleModal('modal-ilan')" class="w-full text-gray-500 font-medium">Vazgeç</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-profile" class="fixed inset-0 bg-black/60 hidden flex items-center justify-center z-[100] p-4 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div class="p-6 border-b flex items-center justify-between">
+                <h2 class="text-2xl font-black text-orange-600">Profilim</h2>
+                <button onclick="toggleModal('modal-profile')" class="text-gray-400 hover:text-orange-600"><i class="fa-solid fa-xmark text-2xl"></i></button>
+            </div>
+            <div id="profile-content" class="p-6 overflow-y-auto custom-scrollbar"></div>
+        </div>
+    </div>
+
+    <script type="application/json" id="app-state">
+        {{ {"currentUserId": current_user.id if current_user.is_authenticated else none, "isAuthenticated": current_user.is_authenticated, "siteSettings": site_settings} | tojson }}
+    </script>
+
+    <script>
+        const turkeyData = {
+            "Adana": ["Aladağ", "Ceyhan", "Çukurova", "Feke", "İmamoğlu", "Karaisalı", "Karataş", "Kozan", "Pozantı", "Saimbeyli", "Sarıçam", "Seyhan", "Tufanbeyli", "Yumurtalık", "Yüreğir"],
+            "Adıyaman": ["Besni", "Çelikhan", "Gerger", "Gölbaşı", "Kahta", "Merkez", "Samsat", "Sincik", "Tut"],
+            "Afyonkarahisar": ["Başmakçı", "Bayat", "Bolvadin", "Çay", "Çobanlar", "Dazkırı", "Dinar", "Emirdağ", "Evciler", "Hocalar", "İhsaniye", "İscehisar", "Kızılören", "Merkez", "Sandıklı", "Sinanpaşa", "Sultandağı", "Şuhut"],
+            "Ağrı": ["Diyadin", "Doğubayazıt", "Eleşkirt", "Hamur", "Merkez", "Patnos", "Taşlıçay", "Tutak"],
+            "Amasya": ["Göynücek", "Gümüşhacıköy", "Hamamözü", "Merkez", "Merzifon", "Suluova", "Taşova"],
+            "Ankara": ["Akyurt", "Altındağ", "Ayaş", "Bala", "Beypazarı", "Çamlıdere", "Çankaya", "Çubuk", "Elmadağ", "Etimesgut", "Evren", "Gölbaşı", "Güdül", "Haymana", "Kahramankazan", "Kalecik", "Keçiören", "Kızılcahamam", "Mamak", "Nallıhan", "Polatlı", "Pursaklar", "Sincan", "Şereflikoçhisar", "Yenimahalle"],
+            "Antalya": ["Akseki", "Aksu", "Alanya", "Demre", "Döşemealtı", "Elmalı", "Finike", "Gazipaşa", "Gündoğmuş", "İbradı", "Kaş", "Kemer", "Kepez", "Konyaaltı", "Korkuteli", "Kumluca", "Manavgat", "Muratpaşa", "Serik"],
+            "Artvin": ["Ardanuç", "Arhavi", "Borçka", "Hopa", "Kemalpaşa", "Merkez", "Murgul", "Şavşat", "Yusufeli"],
+            "Aydın": ["Bozdoğan", "Buharkent", "Çine", "Didim", "Efeler", "Germencik", "İncirliova", "Karacasu", "Karpuzlu", "Koçarlı", "Köşk", "Kuşadası", "Kuyucak", "Nazilli", "Söke", "Sultanhisar", "Yenipazar"],
+            "Balıkesir": ["Altıeylül", "Ayvalık", "Balya", "Bandırma", "Bigadiç", "Burhaniye", "Dursunbey", "Edremit", "Erdek", "Gömeç", "Gönen", "Havran", "İvrindi", "Karesi", "Kepsut", "Manyas", "Marmara", "Savaştepe", "Sındırgı", "Susurluk"],
+            "Bilecik": ["Bozüyük", "Gölpazarı", "İnhisar", "Merkez", "Osmaneli", "Pazaryeri", "Söğüt", "Yenipazar"],
+            "Bingöl": ["Adaklı", "Genç", "Karlıova", "Kiğı", "Merkez", "Solhan", "Yayladere", "Yedisu"],
+            "Bitlis": ["Adilcevaz", "Ahlat", "Güroymak", "Hizan", "Merkez", "Mutki", "Tatvan"],
+            "Bolu": ["Dörtdivan", "Gerede", "Göynük", "Kıbrıscık", "Mengen", "Merkez", "Mudurnu", "Seben", "Yeniçağa"],
+            "Burdur": ["Ağlasun", "Altınyayla", "Bucak", "Çavdır", "Çeltikçi", "Gölhisar", "Karamanlı", "Kemer", "Merkez", "Tefenni", "Yeşilova"],
+            "Bursa": ["Büyükorhan", "Gemlik", "Gürsu", "Harmancık", "İnegöl", "İznik", "Karacabey", "Keles", "Kestel", "Mudanya", "Mustafakemalpaşa", "Nilüfer", "Orhaneli", "Orhangazi", "Osmangazi", "Yenişehir", "Yıldırım"],
+            "Çanakkale": ["Ayvacık", "Bayramiç", "Biga", "Bozcaada", "Çan", "Eceabat", "Ezine", "Gelibolu", "Gökçeada", "Lapseki", "Merkez", "Yenice"],
+            "Çankırı": ["Atkaracalar", "Bayramören", "Çerkeş", "Eldivan", "Ilgaz", "Kızılırmak", "Korgun", "Kurşunlu", "Merkez", "Orta", "Şabanözü", "Yapraklı"],
+            "Çorum": ["Alaca", "Bayat", "Boğazkale", "Dodurga", "İskilip", "Kargı", "Laçin", "Mecitözü", "Merkez", "Oğuzlar", "Ortaköy", "Osmancık", "Sungurlu", "Uğurludağ"],
+            "Denizli": ["Acıpayam", "Babadağ", "Baklan", "Bekilli", "Beyağaç", "Bozkurt", "Buldan", "Çal", "Çameli", "Çardak", "Çivril", "Güney", "Honaz", "Kale", "Merkezefendi", "Pamukkale", "Sarayköy", "Serinhisar", "Tavas"],
+            "Diyarbakır": ["Bağlar", "Bismil", "Çermik", "Çınar", "Çüngüş", "Dicle", "Eğil", "Ergani", "Hani", "Hazro", "Kayapınar", "Kocaköy", "Kulp", "Lice", "Silvan", "Sur", "Yenişehir"],
+            "Edirne": ["Enez", "Havsa", "İpsala", "Keşan", "Lalapaşa", "Meriç", "Merkez", "Süloğlu", "Uzunköprü"],
+            "Elazığ": ["Ağın", "Alacakaya", "Arıcak", "Baskil", "Karakoçan", "Keban", "Kovancılar", "Maden", "Merkez", "Palu", "Sivrice"],
+            "Erzincan": ["Çayırlı", "İliç", "Kemah", "Kemaliye", "Merkez", "Otlukbeli", "Refahiye", "Tercan", "Üzümlü"],
+            "Erzurum": ["Aşkale", "Aziziye", "Çat", "Hınıs", "Horasan", "İspir", "Karaçoban", "Karayazı", "Köprüköy", "Narman", "Oltu", "Olur", "Palandöken", "Pasinline", "Pazaryolu", "Şenkaya", "Tekman", "Tortum", "Uzundere", "Yakutiye"],
+            "Eskişehir": ["Alpu", "Beylikova", "Çifteler", "Günyüzü", "Han", "İnönü", "Mahmudiye", "Mihalgazi", "Mihalıççık", "Odunpazarı", "Sarıcakaya", "Seyitgazi", "Sivrihisar", "Tepebaşı"],
+            "Gaziantep": ["Araban", "İslahiye", "Karkamış", "Nizip", "Nurdağı", "Oğuzeli", "Şahinbey", "Şehitkamil", "Yavuzeli"],
+            "Giresun": ["Alucra", "Bulancak", "Çamoluk", "Çanakçı", "Dereli", "Doğankent", "Espiye", "Eynesil", "Görele", "Güce", "Keşap", "Merkez", "Piraziz", "Şebinkarahisar", "Tirebolu", "Yağlıdere"],
+            "Gümüşhane": ["Kelkit", "Köse", "Kürtün", "Merkez", "Şiran", "Torul"],
+            "Hakkari": ["Çukurca", "Derecik", "Merkez", "Şemdinli", "Yüksekova"],
+            "Hatay": ["Altınözü", "Antakya", "Arsuz", "Belen", "Defne", "Dörtyol", "Erzin", "Hassa", "İskenderun", "Kırıkhan", "Kumlu", "Payas", "Reyhanlı", "Samandağ", "Yayladağı"],
+            "Isparta": ["Aksu", "Atabey", "Eğirdir", "Gelendost", "Gönen", "Keçiborlu", "Merkez", "Senirkent", "Sütçüler", "Şarkikaraağaç", "Uluborlu", "Yalvaç", "Yenişarbademli"],
+            "Mersin": ["Akdeniz", "Anamur", "Aydıncık", "Bozyazı", "Çamlıyayla", "Erdemli", "Gülnar", "Mezitli", "Mut", "Silifke", "Tarsus", "Toroslar", "Yenişehir"],
+            "İstanbul": ["Adalar", "Arnavutköy", "Ataşehir", "Avcılar", "Bağcılar", "Bahçelievler", "Bakırköy", "Başakşehir", "Bayrampaşa", "Beşiktaş", "Beykoz", "Beylikdüzü", "Beyoğlu", "Büyükçekmece", "Çatalca", "Çekmeköy", "Esenler", "Esenyurt", "Eyüpsultan", "Fatih", "Gaziosmanpaşa", "Güngören", "Kadıköy", "Kağıthane", "Kartal", "Küçükçekmece", "Maltepe", "Pendik", "Sancaktepe", "Sarıyer", "Silivri", "Sultanbeyli", "Sultangazi", "Şile", "Şişli", "Tuzla", "Ümraniye", "Üsküdar", "Zeytinburnu"],
+            "İzmir": ["Aliağa", "Balçova", "Bayındır", "Bayraklı", "Bergama", "Beydağ", "Bornova", "Buca", "Çeşme", "Çiğli", "Dikili", "Foça", "Gaziemir", "Güzelbahçe", "Karabağlar", "Karaburun", "Karşıyaka", "Kemalpaşa", "Kınık", "Kiraz", "Konak", "Menderes", "Menemen", "Narlıdere", "Ödemiş", "Seferihisar", "Selçuk", "Tire", "Torbalı", "Urla"],
+            "Kars": ["Akyaka", "Arpaçay", "Digor", "Kağızman", "Merkez", "Sarıkamış", "Selim", "Susuz"],
+            "Kastamonu": ["Abana", "Ağlı", "Araç", " Azdavay", "Bozkurt", "Cide", "Çatalzeytin", "Daday", "Devrekani", "Doğanyurt", "Hanönü", "İhsangazi", "İnebolu", "Küre", "Merkez", "Pınarbaşı", "Seydiler", "Şenpazar", "Taşköprü", "Tosya"],
+            "Kayseri": ["Akkışla", "Bünyan", "Develi", "Felahiye", "Hacılar", "İncesu", "Kocasinan", "Melikgazi", "Özvatan", "Pınarbaşı", "Sarıoğlan", "Sarız", "Talas", "Tomarza", "Yahyalı", "Yeşilhisar"],
+            "Kırklareli": ["Babaeski", "Demirköy", "Kofçaz", "Lüleburgaz", "Merkez", "Pehlivanköy", "Pınarhisar", "Vize"],
+            "Kırşehir": ["Akçakent", "Akpınar", "Boztepe", "Çiçekdağı", "Kaman", "Merkez", "Mucur"],
+            "Kocaeli": ["Başiskele", "Çayırova", "Darıca", "Derince", "Dilovası", "Gebze", "Gölcük", "İzmit", "Kandıra", "Karamürsel", "Kartepe", "Körfez"],
+            "Konya": ["Ahırlı", "Akören", "Akşehir", "Altınekin", "Beyşehir", "Bozkır", "Cihanbeyli", "Çeltik", "Çumra", "Derbent", "Derebucak", "Doğanhisar", "Emirgazi", "Ereğli", "Güneysınır", "Hadim", "Halkapınar", "Hüyük", "Ilgın", "Kadınhanı", "Karapınar", "Karatay", "Kulu", "Meram", "Sarayönü", "Selçuklu", "Seydişehir", "Taşkent", "Tuzlukçu", "Yalıhüyük", "Yunak"],
+            "Kütahya": ["Altıntaş", "Aslanapa", "Çavdarhisar", "Domaniç", "Dumlupınar", "Emet", "Gediz", "Hisarcık", "Merkez", "Pazarlar", "Şaphane", "Simav", "Tavşanlı"],
+            "Malatya": ["Akçadağ", "Arapgir", "Arguvan", "Battalgazi", "Darende", "Doğanşehir", "Doğanyol", "Hekimhan", "Kale", "Kuluncak", "Pütürge", "Yazıhan", "Yeşilyurt"],
+            "Manisa": ["Ahmetli", "Akhisar", "Alaşehir", "Demirci", "Gölmarmara", "Gördes", "Kırkağaç", "Köprübaşı", "Kula", "Salihli", "Sarıgöl", "Saruhanlı", "Selendi", "Soma", "Şehzadeler", "Turgutlu", "Yunusemre"],
+            "Kahramanmaraş": ["Afşin", "Andırın", "Çağlayancerit", "Dulkadiroğlu", "Ekinözü", "Elbistan", "Göksun", "Nurhak", "Onikişubat", "Pazarcık", "Türkoğlu"],
+            "Mardin": ["Artuklu", "Dargeçit", "Derik", "Kızıltepe", "Mazıdağı", "Midyat", "Nusaybin", "Ömerli", "Savur", "Yeşilli"],
+            "Muğla": ["Bodrum", "Dalaman", "Datça", "Fethiye", "Kavaklıdere", "Köyceğiz", "Marmaris", "Menteşe", "Milas", "Ortaca", "Seydikemer", "Ula", "Yatağan"],
+            "Muş": ["Bulanık", "Hasköy", "Korkut", "Malazgirt", "Merkez", "Varto"],
+            "Nevşehir": ["Acıgöl", "Avanos", "Derinkuyu", "Gülşehir", "Hacıbektaş", "Kozaklı", "Merkez", "Ürgüp"],
+            "Niğde": ["Altunhisar", "Bor", "Çamardı", "Çiftlik", "Merkez", "Ulukışla"],
+            "Ordu": ["Akkuş", "Altınordu", "Aybastı", "Çamaş", "Çatalpınar", "Çaybaşı", "Fatsa", "Gürgentepe", "Gülyalı", "İkizce", "Kabadüz", "Kabataş", "Korgan", "Kumru", "Mesudiye", "Perşembe", "Ulubey", "Ünye"],
+            "Rize": ["Ardeşen", "Çamlıhemşin", "Çayeli", "Derepazarı", "Fındıklı", "Güneysu", "Hemşin", "İkizdere", "İyidere", "Kalkandere", "Merkez", "Pazar"],
+            "Sakarya": ["Adapazarı", "Akyazı", "Arifiye", "Erenler", "Ferizli", "Geyve", "Hendek", "Karapürçek", "Karasu", "Kaynarca", "Kocaali", "Pamukova", "Sapanca", "Serdivan", "Söğütlü", "Taraklı"],
+            "Samsun": ["19 Mayıs", "Alaçam", "Asarcık", "Atakum", "Ayvacık", "Bafra", "Canik", "Çarşamba", "Havza", "İlkadım", "Kavak", "Ladik", "Salıpazarı", "Tekkeköy", "Terme", "Vezirköprü", "Yakakent"],
+            "Siirt": ["Baykan", "Eruh", "Kurtalan", "Merkez", "Pervari", "Şirvan", "Tillo"],
+            "Sinop": ["Ayancık", "Boyabat", "Dikmen", "Durağan", "Erfelek", "Gerze", "Merkez", "Saraydüzü", "Türkeli"],
+            "Sivas": ["Akıncılar", "Altınyayla", "Divriği", "Doğanşar", "Gemerek", "Gölova", "Gürün", "Hafik", "İmranlı", "Kangal", "Koyulhisar", "Merkez", "Suşehri", "Şarkışla", "Ulaş", "Yıldızeli", "Zara"],
+            "Tekirdağ": ["Çerkezköy", "Çorlu", "Ergene", "Hayrabolu", "Kapaklı", "Malkara", "Marmaraereğlisi", "Muratlı", "Saray", "Süleymanpaşa", "Şarköy"],
+            "Tokat": ["Almus", "Artova", "Başçiftlik", "Erbaa", "Merkez", "Niksar", "Pazar", "Reşadiye", "Sulusaray", "Turhal", "Yeşilyurt", "Zile"],
+            "Trabzon": ["Akçaabat", "Araklı", "Arsin", "Beşikdüzü", "Çarşıbaşı", "Çaykara", "Dernekpazarı", "Düzköy", "Hayrat", "Köprübaşı", "Maçka", "Of", "Ortahisar", "Sürmene", "Şalpazarı", "Tonya", "Vakfıkebir", "Yomra"],
+            "Tunceli": ["Çemişgezek", "Hozat", "Mazgirt", "Merkez", "Nazımiye", "Ovacık", "Pertek", "Pülümür"],
+            "Şanlıurfa": ["Akçakale", "Birecik", "Bozova", "Ceylanpınar", "Eyyübiye", "Halfeti", "Haliliye", "Harran", "Hilvan", "Karaköprü", "Siverek", "Suruç", "Viranşehir"],
+            "Uşak": ["Banaz", "Eşme", "Karahallı", "Merkez", "Sivaslı", "Ulubey"],
+            "Van": ["Bahçesaray", "Başkale", "Çaldıran", "Çatak", "Edremit", "Erciş", "Gevaş", "Gürpınar", "İpekyolu", "Muradiye", "Özalp", "Saray", "Tuşba"],
+            "Yozgat": ["Akdağmadeni", "Aydıncık", "Boğazlıyan", "Çandır", "Çayıralan", "Çekerek", "Kadışehri", "Merkez", "Saraykent", "Sarıkaya", "Sorgun", "Şefaatli", "Yenifakılı", "Yerköy"],
+            "Zonguldak": ["Alaplı", "Çaycuma", "Devrek", "Ereğli", "Gökçebey", "Kilimli", "Kozlu", "Merkez"],
+            "Aksaray": ["Ağaçören", "Eskil", "Gülağaç", "Güzelyurt", "Merkez", "Ortaköy", "Sarıyahşi", "Sultanhanı"],
+            "Bayburt": ["Aydıntepe", "Demirözü", "Merkez"],
+            "Karaman": ["Ayrancı", "Başyayla", "Ermenek", "Kazımkarabekir", "Merkez", "Sarıveliler"],
+            "Kırıkkale": ["Bahşili", "Balışeyh", "Çelebi", "Delice", "Karakeçili", "Keskin", "Merkez", "Sulakyurt", "Yahşihan"],
+            "Batman": ["Beşiri", "Gercüş", "Hasankeyf", "Merkez", "Kozluk", "Sason"],
+            "Şırnak": ["Beytüşşebap", "Cizre", "Güçlükonak", "İdil", "Merkez", "Silopi", "Uludere"],
+            "Bartın": ["Amasra", "Kurucaşile", "Merkez", "Ulus"],
+            "Ardahan": ["Çıldır", "Damal", "Göle", "Hanak", "Merkez", "Posof"],
+            "Iğdır": ["Aralık", "Karakoyunlu", "Merkez", "Tuzluca"],
+            "Yalova": ["Altınova", "Armutlu", "Çınarcık", "Çiftlikköy", "Merkez", "Termal"],
+            "Karabük": ["Eflani", "Eskipazar", "Merkez", "Ovacık", "Safranbolu", "Yenice"],
+            "Kilis": ["Elbeyli", "Merkez", "Musabeyli", "Polateli"],
+            "Osmaniye": ["Bahçe", "Düziçi", "Hasanbeyli", "Kadirli", "Merkez", "Sumbas", "Toprakkale"],
+            "Düzce": ["Akçakoca", "Cumayeri", "Çilimli", "Gölyaka", "Gümüşova", "Kaynaşlı", "Merkez", "Yığılca"]
+        };
+
+        function initTurkeyData() {
+            const citySelect = document.getElementById('reg-city');
+            Object.keys(turkeyData).sort().forEach(city => {
+                const opt = document.createElement('option');
+                opt.value = city;
+                opt.textContent = city;
+                citySelect.appendChild(opt);
+            });
+        }
+
+        function updateRegDistricts() {
+            const city = document.getElementById('reg-city').value;
+            const distSelect = document.getElementById('reg-district');
+            distSelect.innerHTML = '<option value="">İlçe Seçiniz</option>';
+            if (city && turkeyData[city]) {
+                turkeyData[city].sort().forEach(dist => {
+                    const opt = document.createElement('option');
+                    opt.value = dist;
+                    opt.textContent = dist;
+                    distSelect.appendChild(opt);
+                });
+            }
+        }
+
+        const categoryData = {
+            "Telefon": [
+                { name: "Apple", maxPrice: 150000, icon: "fa-mobile-alt" }, 
+                { name: "Samsung", maxPrice: 120000, icon: "fa-mobile-alt" },
+                { name: "Xiaomi", maxPrice: 80000, icon: "fa-mobile-alt" },
+                { name: "Redmi", maxPrice: 50000, icon: "fa-mobile-alt" },
+                { name: "Poco", maxPrice: 40000, icon: "fa-mobile-alt" },
+                { name: "Huawei", maxPrice: 80000, icon: "fa-mobile-alt" },
+                { name: "Oppo", maxPrice: 50000, icon: "fa-mobile-alt" },
+                { name: "Vivo", maxPrice: 50000, icon: "fa-mobile-alt" },
+                { name: "Realme", maxPrice: 40000, icon: "fa-mobile-alt" },
+                { name: "Honor", maxPrice: 60000, icon: "fa-mobile-alt" },
+                { name: "Motorola", maxPrice: 50000, icon: "fa-mobile-alt" },
+                { name: "Nothing", maxPrice: 60000, icon: "fa-mobile-alt" },
+                { name: "Infinix", maxPrice: 30000, icon: "fa-mobile-alt" },
+                { name: "Tecno mobile", maxPrice: 30000, icon: "fa-mobile-alt" },
+                { name: "OnePlus", maxPrice: 70000, icon: "fa-mobile-alt" },
+                { name: "General Mobile", maxPrice: 20000, icon: "fa-mobile-alt" },
+                { name: "Casper", maxPrice: 20000, icon: "fa-mobile-alt" },
+                { name: "Reeder", maxPrice: 15000, icon: "fa-mobile-alt" },
+                { name: "Omix", maxPrice: 20000, icon: "fa-mobile-alt" },
+                { name: "Nokia", maxPrice: 20000, icon: "fa-mobile-alt" },
+                { name: "Diğer", maxPrice: 200000, icon: "fa-mobile-alt" }
+            ],
+            "Bilgisayar": [
+                { name: "Apple", maxPrice: 250000, icon: "fa-laptop" },
+                { name: "Lenovo", maxPrice: 150000, icon: "fa-laptop" },
+                { name: "HP", maxPrice: 120000, icon: "fa-laptop" },
+                { name: "ASUS", maxPrice: 180000, icon: "fa-laptop" },
+                { name: "Dell", maxPrice: 150000, icon: "fa-laptop" },
+                { name: "Acer", maxPrice: 100000, icon: "fa-laptop" },
+                { name: "Huawei", maxPrice: 80000, icon: "fa-laptop" },
+                { name: "Samsung", maxPrice: 80000, icon: "fa-laptop" },
+                { name: "MSI", maxPrice: 200000, icon: "fa-laptop" },
+                { name: "Honor", maxPrice: 60000, icon: "fa-laptop" },
+                { name: "Gigabyte", maxPrice: 150000, icon: "fa-laptop" },
+                { name: "Microsoft", maxPrice: 100000, icon: "fa-laptop" },
+                { name: "Razer", maxPrice: 200000, icon: "fa-laptop" },
+                { name: "LG", maxPrice: 80000, icon: "fa-laptop" },
+                { name: "Fujitsu", maxPrice: 50000, icon: "fa-laptop" },
+                { name: "Dynabook", maxPrice: 50000, icon: "fa-laptop" },
+                { name: "Panasonic", maxPrice: 100000, icon: "fa-laptop" },
+                { name: "Casper", maxPrice: 80000, icon: "fa-laptop" },
+                { name: "Monster", maxPrice: 120000, icon: "fa-laptop" },
+                { name: "GameGaraj", maxPrice: 100000, icon: "fa-laptop" },
+                { name: "Reeder", maxPrice: 30000, icon: "fa-laptop" },
+                { name: "Hometech", maxPrice: 20000, icon: "fa-laptop" },
+                { name: "Exper", maxPrice: 50000, icon: "fa-laptop" },
+                { name: "Grundig", maxPrice: 40000, icon: "fa-laptop" },
+                { name: "İzoly", maxPrice: 30000, icon: "fa-laptop" },
+                { name: "Zeiron", maxPrice: 30000, icon: "fa-laptop" },
+                { name: "Dragos", maxPrice: 40000, icon: "fa-laptop" },
+                { name: "Diğer", maxPrice: 500000, icon: "fa-laptop" }
+            ],
+            "Elektronik": [
+                { name: "Bilgisayar ekipmanları", maxPrice: 50000, icon: "fa-keyboard" },
+                { name: "Drone", maxPrice: 100000, icon: "fa-drone" },
+                { name: "Görüntü ve Ses Sistemleri", maxPrice: 150000, icon: "fa-tv" },
+                { name: "Beyaz Eşya", maxPrice: 100000, icon: "fa-blender" },
+                { name: "Küçük Ev Aletleri", maxPrice: 30000, icon: "fa-plug" },
+                { name: "Fotoğraf ve Kamera", maxPrice: 200000, icon: "fa-camera" },
+                { name: "Oyun Konsolları", maxPrice: 50000, icon: "fa-gamepad" },
+                { name: "Diğer", maxPrice: 200000, icon: "fa-microchip" }
+            ],
+            "Moda ve Giyim": [
+                { name: "Kadın Giyim ve Aksesuar", maxPrice: 50000, icon: "fa-shirt" },
+                { name: "Erkek Giyim ve Aksesuar", maxPrice: 50000, icon: "fa-shirt" },
+                { name: "Çocuk ve Bebek Giyim", maxPrice: 20000, icon: "fa-child" },
+                { name: "Ayakkabı ve Çanta", maxPrice: 40000, icon: "fa-shoe-prints" },
+                { name: "Gözlük", maxPrice: 20000, icon: "fa-glasses" },
+                { name: "Saat", maxPrice: 1000000, icon: "fa-clock" },
+                { name: "Diğer", maxPrice: 100000, icon: "fa-tags" }
+            ],
+            "Ev, Yaşam ve Dekorasyon": [
+                { name: "Mobilya", maxPrice: 200000, icon: "fa-couch" },
+                { name: "Ev Tekstili ve Dekorasyon", maxPrice: 50000, icon: "fa-house-chimney-window" },
+                { name: "Mutfak Gereçleri", maxPrice: 40000, icon: "fa-kitchen-set" },
+                { name: "Aydınlatma Sistemleri", maxPrice: 30000, icon: "fa-lightbulb" },
+                { name: "Bahçe ve Balkon Ürünleri", maxPrice: 100000, icon: "fa-tree" },
+                { name: "Yapı Market ve El Aletleri", maxPrice: 50000, icon: "fa-hammer" },
+                { name: "Diğer", maxPrice: 100000, icon: "fa-house" }
+            ],
+            "Koleksiyon ve Sanat": [
+                { name: "Antika Eşyalar", maxPrice: 1000000, icon: "fa-gem" },
+                { name: "Eski Paralar ve Pullar", maxPrice: 500000, icon: "fa-coins" },
+                { name: "Tablo, Heykel ve Özgün Tasarımlar", maxPrice: 2000000, icon: "fa-palette" },
+                { name: "Plak, Kaset ve CD’ler", maxPrice: 50000, icon: "fa-compact-disc" },
+                { name: "İmzalı Hatıra Eşyaları", maxPrice: 500000, icon: "fa-signature" },
+                { name: "Nadir Kitaplar ve Dergiler", maxPrice: 100000, icon: "fa-book" },
+                { name: "Diğer", maxPrice: 1000000, icon: "fa-masks-theater" }
+            ],
+            "Hobi, Oyun ve Eğlence": [
+                { name: "Müzik Enstrümanları", maxPrice: 200000, icon: "fa-guitar" },
+                { name: "Figür, Lego ve Model Araçlar", maxPrice: 50000, icon: "fa-robot" },
+                { name: "Kutu Oyunları ve Puzzle", maxPrice: 10000, icon: "fa-puzzle-piece" },
+                { name: "Spor ve Outdoor Ekipmanları", maxPrice: 100000, icon: "fa-volleyball" },
+                { name: "Kamp Malzemeleri", maxPrice: 50000, icon: "fa-tent" },
+                { name: "Diğer", maxPrice: 100000, icon: "fa-gamepad" }
+            ]
+        };
+
+        const appState = JSON.parse(document.getElementById('app-state').textContent);
+        const siteSettings = appState.siteSettings || { min_bid: 5, bid_step: 5, default_duration_days: 7, max_images: 5 };
+        let productsData = [];
+        let currentUserId = appState.currentUserId;
+        let currentViewData = [];
+        let currentViewMode = { type: 'all' };
+        let currentSortType = null;
+        let activeDetailId = null;
+        let activeDetailImageIndex = 0;
+        let detailTouchStartX = 0;
+        let advancedFilters = { minPrice: null, maxPrice: null, status: '', location: '' };
+
+        window.onload = async () => {
+            initSidebar();
+            initModalCategories();
+            initTurkeyData();
+            initImagePreview();
+            await fetchProducts();
+            if (appState.isAuthenticated) {
+                await loadNotifications();
+                setInterval(loadNotifications, 15000);
+            }
+            setInterval(() => refreshProducts(true), 10000);
+        };
+
+        async function fetchProducts(preserveView = false) {
+            const response = await fetch('/api/products');
+            productsData = await response.json();
+            if (!preserveView) {
+                currentViewMode = { type: 'all' };
+                currentSortType = null;
+            }
+            renderCurrentView();
+        }
+
+        async function refreshProducts(preserveView = true) {
+            await fetchProducts(preserveView);
+            const detailPageVisible = !document.getElementById('detail-page').classList.contains('hidden');
+            const detailInputFocused = document.activeElement && ['detail-bid-input', 'product-chat-input'].includes(document.activeElement.id);
+            if (activeDetailId && detailPageVisible && !detailInputFocused) {
+                await showDetails(activeDetailId);
+            }
+        }
+
+        function renderCurrentView() {
+            let visibleProducts = [...productsData];
+            if (currentViewMode.type === 'search') {
+                visibleProducts = visibleProducts.filter(p => p.title.toLowerCase().includes(currentViewMode.value));
+            } else if (currentViewMode.type === 'category') {
+                visibleProducts = visibleProducts.filter(p => p.category === currentViewMode.value);
+            } else if (currentViewMode.type === 'brand') {
+                visibleProducts = visibleProducts.filter(p => p.brand === currentViewMode.value);
+            } else if (currentViewMode.type === 'mine') {
+                visibleProducts = visibleProducts.filter(p => p.owner_id === currentUserId);
+            } else if (currentViewMode.type === 'my_bids') {
+                visibleProducts = visibleProducts.filter(p => (p.participants || []).some(x => x.user_id === currentUserId));
+            } else if (currentViewMode.type === 'favorites') {
+                visibleProducts = visibleProducts.filter(p => p.isFavorite);
+            }
+
+            visibleProducts = visibleProducts.filter(productMatchesAdvancedFilters);
+
+            if (currentSortType === 'cheap') visibleProducts.sort((a,b)=>a.currentBid-b.currentBid);
+            else if (currentSortType === 'expensive') visibleProducts.sort((a,b)=>b.currentBid-a.currentBid);
+            else if (currentSortType === 'newest') visibleProducts.sort((a,b)=>b.createdAt - a.createdAt);
+            else if (currentSortType === 'ending') visibleProducts.sort((a,b)=>a.endTime - b.endTime);
+
+            currentViewData = visibleProducts;
+            renderList(currentViewData);
+        }
+
+        function escapeHtml(value) {
+            return String(value || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+
+        function productMatchesAdvancedFilters(p) {
+            if (advancedFilters.minPrice !== null && p.currentBid < advancedFilters.minPrice) return false;
+            if (advancedFilters.maxPrice !== null && p.currentBid > advancedFilters.maxPrice) return false;
+            if (advancedFilters.status === 'pending' && !String(p.status).startsWith('pending') && p.status !== 'seller_info_confirmation') return false;
+            if (advancedFilters.status && advancedFilters.status !== 'pending' && p.status !== advancedFilters.status) return false;
+            if (advancedFilters.location && !String(p.location || '').toLowerCase().includes(advancedFilters.location)) return false;
+            return true;
+        }
+
+        function applyAdvancedFilters() {
+            const minValue = document.getElementById('filter-min-price').value;
+            const maxValue = document.getElementById('filter-max-price').value;
+            advancedFilters = {
+                minPrice: minValue === '' ? null : Number(minValue),
+                maxPrice: maxValue === '' ? null : Number(maxValue),
+                status: document.getElementById('filter-status').value,
+                location: document.getElementById('filter-location').value.trim().toLowerCase()
+            };
+            renderCurrentView();
+        }
+
+        function clearAdvancedFilters() {
+            ['filter-min-price', 'filter-max-price', 'filter-location'].forEach(id => document.getElementById(id).value = '');
+            document.getElementById('filter-status').value = '';
+            applyAdvancedFilters();
+        }
+
+        function renderParticipants(product, compact = true) {
+            const participants = product.participants || [];
+            if (participants.length === 0) {
+                return compact ? '' : `<div class="border-t pt-2 mt-3 text-[10px] text-gray-400 italic">Katılımcı yok</div>`;
+            }
+
+            const shown = participants.slice(0, compact ? 3 : participants.length);
+            return `<div class="border-t pt-2 mt-3">
+                <p class="text-[10px] text-gray-400 font-black uppercase mb-1">Katılımcılar</p>
+                <div class="flex flex-wrap gap-1">
+                    ${shown.map(x => `<span class="bg-gray-100 text-gray-600 text-[10px] font-bold px-2 py-1 rounded-full">${escapeHtml(x.user_name)}</span>`).join('')}
+                    ${compact && participants.length > shown.length ? `<span class="bg-orange-50 text-orange-700 text-[10px] font-black px-2 py-1 rounded-full">+${participants.length - shown.length}</span>` : ''}
+                </div>
+            </div>`;
+        }
+
+        function renderProductChat(product) {
+            if (!appState.isAuthenticated) {
+                return `<div class="mt-6 bg-white rounded-3xl shadow-xl border border-gray-100 p-5">
+                    <div class="flex items-center justify-between gap-3">
+                        <div>
+                            <h3 class="text-lg font-black text-gray-800">İlan Sohbeti</h3>
+                            <p class="text-xs text-gray-400 font-bold">Sohbete katılmak için giriş yapın.</p>
+                        </div>
+                        <button onclick="toggleModal('modal-login')" class="bg-orange-600 text-white px-4 py-2 rounded-xl text-xs font-black">Giriş Yap</button>
+                    </div>
+                </div>`;
+            }
+
+            return `<div class="mt-6 bg-white rounded-3xl shadow-xl border border-gray-100 overflow-hidden">
+                <div class="p-4 bg-gray-50 border-b border-gray-100 flex items-center justify-between">
+                    <div>
+                        <h3 class="text-lg font-black text-gray-800">İlan Sohbeti</h3>
+                        <p class="text-xs text-gray-400 font-bold">Mesajlar uygunsuz kelime filtresinden geçer.</p>
+                    </div>
+                    <i class="fa-solid fa-comments text-orange-600 text-xl"></i>
+                </div>
+                <div id="product-chat-messages" class="p-4 space-y-3 max-h-64 overflow-y-auto custom-scrollbar">
+                    <p class="text-center text-xs text-gray-400 italic py-6">Mesajlar yükleniyor...</p>
+                </div>
+                <div class="p-4 border-t border-gray-100">
+                    <div class="flex gap-2">
+                        <input id="product-chat-input" type="text" maxlength="500" onkeydown="handleChatKey(event, ${product.id})" class="flex-1 border-2 border-gray-100 rounded-xl px-4 py-3 text-sm font-bold outline-none focus:border-orange-500" placeholder="Mesaj yaz...">
+                        <button onclick="sendProductMessage(${product.id})" class="bg-orange-600 text-white px-5 py-3 rounded-xl font-black text-sm hover:bg-orange-700 transition">Gönder</button>
+                    </div>
+                    <p id="product-chat-error" class="hidden text-[11px] text-red-600 font-bold mt-2 pl-2"></p>
+                </div>
+            </div>`;
+        }
+
+        async function submitLogin() {
+            const emailInput = document.getElementById('login-email');
+            const passwordInput = document.getElementById('login-password');
+            const loginError = document.getElementById('login-error');
+            const email = emailInput.value;
+            const password = passwordInput.value;
+            const remember = document.getElementById('login-remember').checked;
+            loginError.classList.add('hidden');
+            emailInput.classList.remove('border-red-500', 'bg-red-50');
+            passwordInput.classList.remove('border-red-500', 'bg-red-50');
+
+            const response = await fetch('/api/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email, password, remember })
+            });
+            const result = await response.json();
+            if(result.success) {
+                window.location.reload();
+            } else {
+                loginError.textContent = response.status === 403 ? result.message : "E-posta veya şifre hatalı.";
+                loginError.classList.remove('hidden');
+                emailInput.classList.add('border-red-500', 'bg-red-50');
+                passwordInput.classList.add('border-red-500', 'bg-red-50');
+                passwordInput.focus();
+            }
+        }
+
+        async function submitRegister() {
+            const consentChecked = document.getElementById('reg-consent').checked;
+            if (!consentChecked) {
+                showScreenNotice("Lütfen aydınlatma metnini onaylayınız.", "error");
+                return;
+            }
+
+            const password = document.getElementById('reg-password').value;
+            const passwordConfirm = document.getElementById('reg-password-confirm').value;
+
+            if (password !== passwordConfirm) {
+                showScreenNotice("Şifreler uyuşmuyor!", "error");
+                return;
+            }
+
+            if (password.length < 6) {
+                showScreenNotice("Şifre en az 6 karakter olmalıdır!", "error");
+                return;
+            }
+
+            const data = {
+                name: document.getElementById('reg-name').value,
+                email: document.getElementById('reg-email').value,
+                password: password,
+                phone: document.getElementById('reg-phone').value,
+                city: document.getElementById('reg-city').value,
+                district: document.getElementById('reg-district').value,
+                neighborhood: document.getElementById('reg-neighborhood').value
+            };
+            const response = await fetch('/api/register', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data)
+            });
+            const result = await response.json();
+            if(result.success) window.location.reload(); else showScreenNotice(result.message, "error");
+        }
+
+        function renderList(products) {
+            const container = document.getElementById('product-container');
+            container.innerHTML = products.length ? "" : '<p class="col-span-full text-center text-gray-400 py-10 italic">İlan bulunamadı.</p>';
+            products.forEach(p => {
+                let statusBadge = `<div class="absolute top-2 right-2 ${p.status === 'active' ? 'bg-green-600' : 'bg-orange-600'} text-white text-[8px] font-bold px-2 py-1 rounded-full z-10 uppercase">${p.statusLabel || p.status}</div>`;
+                const participantsHtml = renderParticipants(p);
+                container.insertAdjacentHTML('beforeend', `
+                    <div onclick="showDetails(${p.id})" class="bg-white rounded-2xl shadow-sm hover:shadow-xl transition-all border border-gray-100 overflow-hidden cursor-pointer relative group">
+                        ${statusBadge}
+                        ${appState.isAuthenticated ? `<button onclick="toggleFavorite(event, ${p.id})" class="absolute top-11 right-2 z-10 ${p.isFavorite ? 'bg-red-500 text-white' : 'bg-white/90 text-gray-500'} hover:bg-red-500 hover:text-white w-9 h-9 rounded-full shadow transition" title="Favori"><i class="fa-solid fa-heart"></i></button>` : ''}
+                        <div class="absolute top-2 left-2 z-10 bg-black/70 text-white px-2 py-1 rounded-lg text-[10px] font-bold">
+                            <span class="timer-display" data-id="${p.id}" data-endtime="${p.endTime}">
+    ${getRemainingTime(p.endTime)}
+</span>
+                        </div>
+                        <img src="${p.img}" class="w-full h-40 object-cover group-hover:scale-105 transition">
+                        <div class="p-4">
+                            <h3 class="font-bold text-sm truncate text-gray-700">${p.title}</h3>
+                            <div class="flex items-center justify-between mt-2 text-[10px] font-bold text-gray-400">
+                                <span><i class="fa-solid fa-location-dot mr-1"></i>${escapeHtml(p.location || 'Konum yok')}</span>
+                                <span><i class="fa-solid fa-comment mr-1"></i>${p.messageCount || 0}</span>
+                            </div>
+                            <div class="text-right border-t pt-2 mt-2">
+                                <p class="text-[10px] text-gray-400 font-bold">Başlangıç: ${p.startPrice.toLocaleString()} ₺</p>
+                                <p class="text-[10px] text-orange-600 font-black uppercase">Son Teklif</p>
+                                <p class="text-lg font-black text-orange-600 leading-none">${p.currentBid.toLocaleString()} ₺</p>
+                            </div>
+                            ${participantsHtml}
+                        </div>
+                    </div>`);
+            });
+            updateCounts();
+        }
+
+        async function showDetails(id) {
+            const sameDetail = activeDetailId === id;
+            activeDetailId = id;
+            const p = productsData.find(x => x.id === id);
+            if (!p) return showMainPage();
+            const detailImages = (p.imgs && p.imgs.length ? p.imgs : [p.img]).filter(Boolean);
+            if (!sameDetail || activeDetailImageIndex >= detailImages.length) activeDetailImageIndex = 0;
+            const content = document.getElementById('detail-content');
+            let actionArea = "";
+            
+            let bidsHtml = "";
+            if (appState.isAuthenticated) {
+                const bResp = await fetch(`/api/product_bids/${p.id}`);
+                const bids = await bResp.json();
+                if (bids.length > 0) {
+                    bidsHtml = `<div class="mt-4 border-t pt-4">
+                        <p class="text-xs font-black text-gray-400 uppercase mb-2">Teklif Geçmişi</p>
+                        <div class="space-y-2 max-h-40 overflow-y-auto pr-2 custom-scrollbar">
+                            ${bids.map(b => `
+                                <div class="flex justify-between items-center bg-gray-50 p-3 rounded-xl border border-gray-100">
+                                    <div>
+                                        <p class="text-xs font-bold text-gray-700">${b.user_name}</p>
+                                        <p class="text-[10px] text-gray-400">${b.timestamp}</p>
+                                    </div>
+                                    <div class="flex items-center gap-3">
+                                        <span class="font-black text-orange-600">${b.amount.toLocaleString()} ₺</span>
+                                        ${currentUserId === p.owner_id && p.status === 'active' ? `<button onclick="approveBid(${b.id}, ${p.id})" class="bg-green-600 text-white text-[10px] font-bold px-3 py-1 rounded-lg hover:bg-green-700 transition">ONAYLA</button>` : ''}
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>`;
+                } else {
+                    bidsHtml = `<p class="text-center text-xs text-gray-400 italic mt-4">Henüz teklif gelmedi.</p>`;
+                }
+            }
+
+            if (p.status === 'active') {
+                if (currentUserId === p.owner_id) {
+                    actionArea = `<div class="bg-orange-50 p-4 rounded-xl border border-orange-200 text-center"><p class="text-xs font-bold text-orange-800">Kendi ilanınız. Teklifleri aşağıdan yönetin.</p></div>` + bidsHtml;
+                } else if (!appState.isAuthenticated) {
+                    actionArea = `<div class="bg-orange-50 p-4 rounded-xl border border-orange-200 text-center space-y-3"><p class="text-xs font-bold text-orange-800">Teklif vermek ve sohbeti görmek için giriş yapın.</p><button onclick="toggleModal('modal-login')" class="bg-orange-600 text-white px-4 py-2 rounded-xl text-xs font-black">Giriş Yap</button></div>`;
+                } else {
+                    actionArea = `<div class="flex gap-2 mb-6"><div class="flex flex-col w-1/2 gap-1"><input type="number" id="detail-bid-input" min="${siteSettings.min_bid}" step="${siteSettings.bid_step}" placeholder="₺ Gir..." class="w-full rounded-xl p-3 border-2 border-gray-100 font-bold outline-none"><span class="text-[10px] text-gray-400 pl-2">${siteSettings.bid_step} TL ve katları</span><span id="detail-bid-error" class="hidden text-[11px] text-red-600 font-bold pl-2">Fiyat girmek zorundasınız.</span></div><button onclick="placeBid(${p.id})" class="w-1/2 bg-orange-600 text-white font-black py-3 rounded-xl">TEKLİF VER</button></div>` + bidsHtml;
+                }
+            } else if (p.status === 'pending_seller_approval' && currentUserId === p.owner_id) {
+                actionArea = `<div class="bg-orange-50 p-4 rounded-xl border border-orange-200"><p class="text-sm font-bold text-orange-800 mb-3">Teklif geldi! Onaylıyor musunuz?</p><div class="flex gap-2"><button onclick="sellerRespond(${p.id}, 'approve')" class="flex-1 bg-green-600 text-white py-2 rounded-lg font-bold">Onayla</button><button onclick="sellerRespond(${p.id}, 'reject')" class="flex-1 bg-red-600 text-white py-2 rounded-lg font-bold">Reddet</button></div></div>`;
+            } else if (p.status === 'pending_bidder_action' && currentUserId === p.matched_user_id) {
+                actionArea = `<div class="bg-blue-50 p-4 rounded-xl border border-blue-200"><p class="text-sm font-bold text-blue-800 mb-3">Satıcı sizi seçti! İhaleye devam ediyor musunuz?</p><div class="flex gap-2"><button onclick="bidderRespond(${p.id}, 'continue')" class="flex-1 bg-blue-600 text-white py-2 rounded-lg font-bold">İhaleye Devam Et</button><button onclick="bidderRespond(${p.id}, 'withdraw')" class="flex-1 bg-gray-600 text-white py-2 rounded-lg font-bold">İhaleden Vazgeç</button></div></div>`;
+            } else if (p.status === 'seller_info_confirmation' && currentUserId === p.owner_id) {
+                actionArea = `<div class="bg-orange-50 p-4 rounded-xl border border-orange-200"><p class="text-sm font-bold text-orange-800 mb-3">Bilgileriniz paylaşılacaktır, onaylıyor musunuz?</p><button onclick="sellerRespond(${p.id}, 'approve')" class="w-full bg-orange-600 text-white py-2 rounded-lg font-bold">Onayla ve Paylaş</button></div>`;
+            } else if (p.status === 'completed' && p.seller_info) {
+                actionArea = `<div class="bg-green-50 p-4 rounded-xl border border-green-200 text-xs font-bold text-green-700 space-y-1"><p class="text-sm font-black uppercase mb-1">Eşleşme Tamamlandı!</p><p>Tel: ${p.seller_info.phone}</p><p>E-Posta: ${p.seller_info.email}</p><p>Konum: ${p.seller_info.location}</p></div>`;
+            } else { actionArea = `<p class="text-center italic text-gray-400">Durum: ${p.status.replace(/_/g, ' ')}</p>`; }
+
+            if (currentUserId === p.owner_id) {
+                actionArea += `<div class="mt-3">
+                    <button onclick="toggleEditProductBox(${p.id})" class="w-full mb-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-100 py-3 rounded-xl font-black text-sm transition"><i class="fa-solid fa-pen mr-2"></i>İlanı Düzenle</button>
+                    <div id="edit-product-box-${p.id}" class="hidden mb-2 bg-indigo-50 border border-indigo-100 rounded-xl p-3">
+                        <input id="edit-product-title-${p.id}" value="${escapeHtml(p.title)}" class="w-full border border-indigo-100 rounded-lg p-2 text-xs mb-2" placeholder="Başlık">
+                        <textarea id="edit-product-desc-${p.id}" class="w-full border border-indigo-100 rounded-lg p-2 text-xs mb-2" rows="3" placeholder="Açıklama">${escapeHtml(p.desc || '')}</textarea>
+                        <button onclick="saveOwnProductEdit(${p.id})" class="bg-indigo-900 text-white px-3 py-2 rounded-lg text-[10px] font-black">Kaydet</button>
+                    </div>
+                    <button onclick="showDeleteProductConfirm(${p.id})" class="w-full bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 py-3 rounded-xl font-black text-sm transition"><i class="fa-solid fa-trash-can mr-2"></i>İlanı Sil</button>
+                    <div id="delete-product-confirm-${p.id}" class="hidden mt-2 bg-red-50 border border-red-200 rounded-xl p-3">
+                        <p class="text-xs font-bold text-red-700 mb-3">Bu ilanı silmek istediğinize emin misiniz?</p>
+                        <div class="flex gap-2">
+                            <button onclick="deleteOwnProduct(${p.id})" class="flex-1 bg-red-600 text-white py-2 rounded-lg font-black text-xs hover:bg-red-700 transition">Evet</button>
+                            <button onclick="hideDeleteProductConfirm(${p.id})" class="flex-1 bg-white text-gray-600 border border-gray-200 py-2 rounded-lg font-black text-xs hover:bg-gray-50 transition">Hayır</button>
+                        </div>
+                    </div>
+                </div>`;
+            }
+            if (p.status === 'completed' && p.seller_info && (currentUserId === p.owner_id || currentUserId === p.matched_user_id)) {
+                actionArea += `<div class="mt-3 bg-yellow-50 border border-yellow-100 rounded-xl p-3">
+                    <p class="text-xs font-black text-yellow-800 mb-2">Satış sonrası puanlama</p>
+                    <div class="flex gap-2">
+                        <select id="rating-score-${p.id}" class="border border-yellow-100 rounded-lg px-2 py-2 text-xs">
+                            <option value="5">5 yıldız</option><option value="4">4 yıldız</option><option value="3">3 yıldız</option><option value="2">2 yıldız</option><option value="1">1 yıldız</option>
+                        </select>
+                        <input id="rating-comment-${p.id}" class="flex-1 border border-yellow-100 rounded-lg px-2 py-2 text-xs" placeholder="Kısa yorum">
+                        <button onclick="rateSale(${p.id})" class="bg-yellow-500 text-white px-3 py-2 rounded-lg text-[10px] font-black">Puanla</button>
+                    </div>
+                </div>`;
+            }
+
+            // Resimler galerisi
+            const galleryButtons = detailImages.length > 1 ? `
+                <button onclick="moveDetailImage(-1)" class="absolute left-3 top-1/2 -translate-y-1/2 bg-black/60 hover:bg-black/80 text-white w-10 h-10 rounded-full shadow-lg transition" title="Önceki fotoğraf"><i class="fa-solid fa-chevron-left"></i></button>
+                <button onclick="moveDetailImage(1)" class="absolute right-3 top-1/2 -translate-y-1/2 bg-black/60 hover:bg-black/80 text-white w-10 h-10 rounded-full shadow-lg transition" title="Sonraki fotoğraf"><i class="fa-solid fa-chevron-right"></i></button>
+                <div id="detail-image-counter" class="absolute right-3 bottom-3 bg-black/60 text-white text-[10px] font-black px-2 py-1 rounded-full">${activeDetailImageIndex + 1} / ${detailImages.length}</div>
+            ` : "";
+            const imagesHtml = detailImages.map((img, index) => `<img src="${img}" data-detail-thumb="${index}" class="rounded-xl w-full h-20 object-cover cursor-pointer border-2 ${index === activeDetailImageIndex ? 'border-orange-600' : 'border-transparent'} hover:border-orange-600" onclick="selectDetailImage(${index})">`).join('');
+
+            content.innerHTML = `<div class="bg-white rounded-3xl shadow-xl overflow-hidden grid grid-cols-1 md:grid-cols-2">
+                <div class="p-4 bg-gray-50 flex flex-col items-center justify-center gap-4">
+                    <div class="relative w-full">
+                        <img id="main-detail-img" src="${detailImages[activeDetailImageIndex]}" ontouchstart="handleDetailTouchStart(event)" ontouchend="handleDetailTouchEnd(event)" class="rounded-2xl w-full max-h-[350px] object-contain select-none">
+                        ${galleryButtons}
+                    </div>
+                    <div class="grid grid-cols-5 gap-2 w-full">${imagesHtml}</div>
+                </div>
+                <div class="p-6 flex flex-col justify-between">
+                    <div>
+                        <div class="flex justify-between items-center mb-2">
+                            <span class="bg-orange-100 text-orange-700 px-3 py-1 rounded-full text-[10px] font-bold uppercase">${p.brand}</span>
+                            <span class="text-gray-400 text-xs font-bold">Satıcı: ${p.owner_name} ${p.owner_verified ? '<span class="ml-1 bg-green-100 text-green-700 px-2 py-0.5 rounded-full text-[9px] font-black">DOĞRULU</span>' : ''} ${p.owner_rating && p.owner_rating.count ? `<span class="ml-1 text-orange-500"><i class="fa-solid fa-star"></i> ${p.owner_rating.average}</span>` : ''}</span>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2 mb-3">
+                            <span class="${p.status === 'active' ? 'bg-green-100 text-green-700' : 'bg-orange-100 text-orange-700'} px-3 py-1 rounded-full text-[10px] font-black uppercase">${p.statusLabel || p.status}</span>
+                            <span class="bg-gray-100 text-gray-500 px-3 py-1 rounded-full text-[10px] font-black"><i class="fa-solid fa-location-dot mr-1"></i>${escapeHtml(p.location || 'Konum yok')}</span>
+                            ${appState.isAuthenticated ? `<button onclick="toggleFavorite(event, ${p.id})" class="${p.isFavorite ? 'bg-red-500 text-white' : 'bg-gray-100 text-gray-600'} px-3 py-1 rounded-full text-[10px] font-black hover:bg-red-500 hover:text-white transition"><i class="fa-solid fa-heart mr-1"></i>${p.isFavorite ? 'Favoride' : 'Favori'}</button>` : ''}
+                            ${appState.isAuthenticated && currentUserId !== p.owner_id ? `<button onclick="toggleReportBox('product-report-${p.id}')" class="bg-gray-100 text-gray-600 px-3 py-1 rounded-full text-[10px] font-black hover:bg-red-50 hover:text-red-600 transition"><i class="fa-solid fa-flag mr-1"></i>Raporla</button>` : ''}
+                        </div>
+                        <div id="product-report-${p.id}" class="hidden bg-red-50 border border-red-100 rounded-xl p-3 mb-3">
+                            <textarea id="product-report-text-${p.id}" class="w-full border border-red-100 rounded-lg p-2 text-xs outline-none" rows="2" placeholder="Rapor nedeni"></textarea>
+                            <p id="product-report-error-${p.id}" class="hidden text-[10px] text-red-600 font-bold mt-1"></p>
+                            <button onclick="reportProduct(${p.id})" class="mt-2 bg-red-600 text-white px-3 py-2 rounded-lg text-[10px] font-black">Rapor Gönder</button>
+                        </div>
+                        <h2 class="text-2xl font-black mb-1 text-gray-800">${p.title}</h2>
+                        <p class="text-gray-500 text-sm mb-4">${p.desc || 'Açıklama yok.'}</p>
+                        <div class="bg-gray-50 p-4 rounded-xl mb-4">
+                            <div class="mb-2">
+                                <p class="text-[10px] text-gray-400 font-black uppercase">Başlangıç Fiyatı</p>
+                                <p class="text-sm font-bold text-gray-600">${p.startPrice.toLocaleString()} ₺</p>
+                            </div>
+                            <p class="text-[10px] text-orange-600 font-black uppercase">Son Teklif</p>
+                            <p class="text-2xl font-black text-orange-600">${p.currentBid.toLocaleString()} ₺</p>
+                            ${renderParticipants(p, false)}
+                        </div>
+                    </div>
+                    <div>${actionArea}</div>
+                </div>
+            </div>
+            ${renderProductChat(p)}`;
+            document.getElementById('main-page').classList.add('hidden');
+            document.getElementById('detail-page').classList.remove('hidden');
+            if (appState.isAuthenticated) await loadProductMessages(p.id);
+        }
+
+        function getActiveDetailImages() {
+            const p = productsData.find(x => x.id === activeDetailId);
+            return p ? (p.imgs && p.imgs.length ? p.imgs : [p.img]).filter(Boolean) : [];
+        }
+
+        function selectDetailImage(index) {
+            const images = getActiveDetailImages();
+            if (images.length === 0) return;
+
+            activeDetailImageIndex = (index + images.length) % images.length;
+            const mainImg = document.getElementById('main-detail-img');
+            if (mainImg) mainImg.src = images[activeDetailImageIndex];
+
+            document.querySelectorAll('[data-detail-thumb]').forEach(thumb => {
+                const isActive = Number(thumb.dataset.detailThumb) === activeDetailImageIndex;
+                thumb.classList.toggle('border-orange-600', isActive);
+                thumb.classList.toggle('border-transparent', !isActive);
+            });
+
+            const counter = document.getElementById('detail-image-counter');
+            if (counter) counter.textContent = `${activeDetailImageIndex + 1} / ${images.length}`;
+        }
+
+        function moveDetailImage(direction) {
+            selectDetailImage(activeDetailImageIndex + direction);
+        }
+
+        function handleDetailTouchStart(event) {
+            detailTouchStartX = event.changedTouches[0].screenX;
+        }
+
+        function handleDetailTouchEnd(event) {
+            const delta = event.changedTouches[0].screenX - detailTouchStartX;
+            if (Math.abs(delta) < 40) return;
+            moveDetailImage(delta < 0 ? 1 : -1);
+        }
+
+        function showDeleteProductConfirm(productId) {
+            document.getElementById(`delete-product-confirm-${productId}`)?.classList.remove('hidden');
+        }
+
+        function hideDeleteProductConfirm(productId) {
+            document.getElementById(`delete-product-confirm-${productId}`)?.classList.add('hidden');
+        }
+
+        async function deleteOwnProduct(productId) {
+            const response = await fetch(`/api/delete_product/${productId}`, { method: 'DELETE' });
+            const result = await response.json();
+
+            if (result.success) {
+                activeDetailId = null;
+                activeDetailImageIndex = 0;
+                await fetchProducts();
+                showMainPage();
+                showScreenNotice("İlan silindi");
+            } else {
+                showScreenNotice(result.message || "İlan silinemedi", "error");
+            }
+        }
+
+        function renderChatMessages(messages) {
+            const container = document.getElementById('product-chat-messages');
+            if (!container) return;
+
+            if (!messages.length) {
+                container.innerHTML = '<p class="text-center text-xs text-gray-400 italic py-6">Bu ilanda henüz mesaj yok.</p>';
+                return;
+            }
+
+            container.innerHTML = messages.map(message => {
+                const mine = message.user_id === currentUserId;
+                const adminBadge = message.is_admin ? '<span class="ml-auto bg-red-600 text-white text-[9px] font-black px-2 py-0.5 rounded-full tracking-wide">ADMIN</span>' : '';
+                return `<div class="flex ${mine ? 'justify-end' : 'justify-start'}">
+                    <div class="${message.is_admin ? 'relative border-2 border-red-200 ' : ''}${mine ? 'bg-orange-600 text-white' : 'bg-gray-100 text-gray-700'} max-w-[82%] rounded-2xl px-4 py-3">
+                        <div class="flex items-center gap-2 mb-1">
+                            <span class="text-[10px] font-black ${mine ? 'text-orange-100' : 'text-gray-500'}">${escapeHtml(message.user_name)}</span>
+                            <span class="text-[10px] ${mine ? 'text-orange-100' : 'text-gray-400'}">${message.timestamp}</span>
+                            ${adminBadge}
+                            ${!mine ? `<button onclick="toggleMessageReport(${message.id})" class="text-[10px] ${mine ? 'text-orange-100' : 'text-gray-400'} hover:text-red-500"><i class="fa-solid fa-flag"></i></button>` : ''}
+                        </div>
+                        <p class="text-sm font-bold leading-snug break-words">${escapeHtml(message.message)}</p>
+                        ${!mine ? `<div id="message-report-${message.id}" class="hidden mt-2 bg-white/90 rounded-xl p-2 text-gray-700"><input id="message-report-text-${message.id}" class="w-full border rounded-lg px-2 py-1 text-[11px]" placeholder="Rapor nedeni"><button onclick="reportMessage(${message.id})" class="mt-1 bg-red-600 text-white px-2 py-1 rounded-lg text-[10px] font-black">Gönder</button></div>` : ''}
+                    </div>
+                </div>`;
+            }).join('');
+            container.scrollTop = container.scrollHeight;
+        }
+
+        async function loadProductMessages(productId) {
+            const container = document.getElementById('product-chat-messages');
+            if (!container || !appState.isAuthenticated) return;
+
+            const response = await fetch(`/api/product_messages/${productId}`);
+            if (!response.ok) {
+                container.innerHTML = '<p class="text-center text-xs text-red-500 font-bold py-6">Sohbet yüklenemedi.</p>';
+                return;
+            }
+
+            renderChatMessages(await response.json());
+        }
+
+        function showChatError(message) {
+            const error = document.getElementById('product-chat-error');
+            const input = document.getElementById('product-chat-input');
+            if (error) {
+                error.textContent = message;
+                error.classList.remove('hidden');
+            }
+            if (input) {
+                input.classList.add('border-red-500', 'bg-red-50');
+                input.focus();
+            }
+        }
+
+        async function sendProductMessage(productId) {
+            const input = document.getElementById('product-chat-input');
+            const error = document.getElementById('product-chat-error');
+            if (!input) return;
+
+            if (error) error.classList.add('hidden');
+            input.classList.remove('border-red-500', 'bg-red-50');
+
+            const message = input.value.trim();
+            if (!message) {
+                showChatError('Mesaj yazmak zorundasınız.');
+                return;
+            }
+
+            const response = await fetch('/api/product_messages', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ product_id: productId, message })
+            });
+            const result = await response.json();
+
+            if (result.success) {
+                input.value = '';
+                await loadProductMessages(productId);
+            } else {
+                showChatError(result.message || 'Mesaj gönderilemedi.');
+            }
+        }
+
+        function handleChatKey(event, productId) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                sendProductMessage(productId);
+            }
+        }
+
+        async function approveBid(bidId, productId) {
+            const r = await fetch('/api/approve_bid', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bid_id: bidId }) });
+            if((await r.json()).success) { await fetchProducts(); showDetails(productId); showScreenNotice("Teklif onaylandı! Alıcının onayı bekleniyor."); }
+        }
+
+        async function sellerRespond(id, act) {
+            const r = await fetch('/api/seller_respond', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ product_id: id, action: act }) });
+            if((await r.json()).success) { await fetchProducts(); showDetails(id); }
+        }
+
+        async function bidderRespond(id, act) {
+            const r = await fetch('/api/bidder_respond', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ product_id: id, action: act }) });
+            const res = await r.json();
+            if(res.success) { if(res.banned) window.location.reload(); else { await fetchProducts(); showDetails(id); } }
+        }
+
+        function showBidError(message) {
+            const bidInput = document.getElementById('detail-bid-input');
+            const bidError = document.getElementById('detail-bid-error');
+            if (bidError) {
+                bidError.textContent = message;
+                bidError.classList.remove('hidden');
+            }
+            if (bidInput) {
+                bidInput.classList.add('border-red-500', 'bg-red-50');
+                bidInput.focus();
+            }
+        }
+
+        async function placeBid(id) {
+            const bidInput = document.getElementById('detail-bid-input');
+            const bidError = document.getElementById('detail-bid-error');
+            if (bidError) bidError.classList.add('hidden');
+            bidInput.classList.remove('border-red-500', 'bg-red-50');
+
+            if (bidInput.value.trim() === "") {
+                showBidError("Fiyat girmek zorundasınız.");
+                return;
+            }
+
+            const val = parseInt(bidInput.value);
+            if (!val || val < siteSettings.min_bid) { showBidError(`Teklif en az ${siteSettings.min_bid} TL olmalıdır.`); return; }
+            if (val % siteSettings.bid_step !== 0) { showBidError(`Teklif ${siteSettings.bid_step} TL ve katları olmalıdır.`); return; }
+            const r = await fetch('/api/place_bid', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ product_id: id, amount: val }) });
+            const res = await r.json();
+            if(res.success) { await fetchProducts(); showDetails(id); showScreenNotice("Teklif verildi"); } else showBidError(res.message);
+        }
+
+        async function toggleFavorite(event, productId) {
+            if (event) event.stopPropagation();
+            if (!appState.isAuthenticated) {
+                toggleModal('modal-login');
+                return;
+            }
+
+            const response = await fetch('/api/favorites/toggle', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ product_id: productId })
+            });
+            const result = await response.json();
+            if (!result.success) {
+                showScreenNotice(result.message || "Favori güncellenemedi", "error");
+                return;
+            }
+
+            const product = productsData.find(p => p.id === productId);
+            if (product) {
+                product.isFavorite = result.isFavorite;
+                product.favoriteCount = result.favoriteCount;
+            }
+            renderCurrentView();
+            if (activeDetailId === productId && !document.getElementById('detail-page').classList.contains('hidden')) {
+                await showDetails(productId);
+            }
+        }
+
+        async function loadNotifications() {
+            const countEl = document.getElementById('notification-count');
+            const listEl = document.getElementById('notification-list');
+            if (!countEl || !listEl) return;
+
+            const response = await fetch('/api/notifications');
+            if (!response.ok) return;
+            const data = await response.json();
+            countEl.textContent = data.unreadCount;
+            countEl.classList.toggle('hidden', data.unreadCount === 0);
+            countEl.classList.toggle('flex', data.unreadCount > 0);
+
+            listEl.innerHTML = data.items.length ? data.items.map(item => `
+                <button onclick="openNotificationProduct(${item.product_id || 'null'})" class="w-full text-left p-4 border-b border-gray-50 hover:bg-orange-50 transition ${item.is_read ? 'opacity-70' : ''}">
+                    <div class="flex items-start gap-3">
+                        <span class="mt-1 ${item.is_read ? 'bg-gray-200 text-gray-500' : 'bg-orange-100 text-orange-600'} w-8 h-8 rounded-full flex items-center justify-center"><i class="fa-solid ${item.type === 'chat' ? 'fa-comment' : item.type === 'bid' ? 'fa-gavel' : 'fa-bell'} text-xs"></i></span>
+                        <span class="flex-1">
+                            <span class="block text-xs font-black text-gray-800">${escapeHtml(item.title)}</span>
+                            <span class="block text-[11px] text-gray-500 mt-1">${escapeHtml(item.message)}</span>
+                            <span class="block text-[10px] text-gray-400 mt-1">${item.created_at}</span>
+                        </span>
+                    </div>
+                </button>
+            `).join('') : '<p class="p-6 text-center text-xs text-gray-400 italic">Bildirim yok.</p>';
+        }
+
+        function toggleNotifications() {
+            document.getElementById('notification-panel')?.classList.toggle('hidden');
+        }
+
+        async function markNotificationsRead() {
+            await fetch('/api/notifications/read', { method: 'POST' });
+            await loadNotifications();
+        }
+
+        async function openNotificationProduct(productId) {
+            document.getElementById('notification-panel')?.classList.add('hidden');
+            await markNotificationsRead();
+            if (productId) showDetails(productId);
+        }
+
+        async function openProfileModal() {
+            toggleModal('modal-profile');
+            const content = document.getElementById('profile-content');
+            content.innerHTML = '<p class="text-center text-sm text-gray-400 py-10">Profil yükleniyor...</p>';
+            const response = await fetch('/api/profile');
+            if (!response.ok) {
+                content.innerHTML = '<p class="text-center text-sm text-red-500 py-10 font-bold">Profil yüklenemedi.</p>';
+                return;
+            }
+            const profile = await response.json();
+            content.innerHTML = `
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                    <div class="md:col-span-1 bg-orange-50 border border-orange-100 rounded-2xl p-4">
+                        <p class="text-xl font-black text-gray-800">${escapeHtml(profile.user.name)}</p>
+                        <p class="text-xs text-gray-500 font-bold mt-1">${escapeHtml(profile.user.email)}</p>
+                        <p class="text-xs text-gray-500 font-bold mt-1">${escapeHtml(profile.user.phone || '')}</p>
+                        <p class="text-xs text-gray-500 font-bold mt-1">${escapeHtml(profile.user.location || 'Konum yok')}</p>
+                        <div class="flex flex-wrap gap-1 mt-3">
+                            ${profile.user.phone_verified ? '<span class="bg-green-100 text-green-700 text-[9px] font-black px-2 py-1 rounded-full">Telefon doğrulu</span>' : ''}
+                            ${profile.user.email_verified ? '<span class="bg-green-100 text-green-700 text-[9px] font-black px-2 py-1 rounded-full">E-posta doğrulu</span>' : ''}
+                            ${profile.user.chat_banned ? '<span class="bg-red-100 text-red-700 text-[9px] font-black px-2 py-1 rounded-full">Sohbet kısıtlı</span>' : ''}
+                            <span class="bg-yellow-100 text-yellow-700 text-[9px] font-black px-2 py-1 rounded-full"><i class="fa-solid fa-star"></i> ${profile.user.rating.average || 0} (${profile.user.rating.count || 0})</span>
+                        </div>
+                    </div>
+                    <div class="md:col-span-2 grid grid-cols-2 sm:grid-cols-3 gap-3">
+                        ${[
+                            ['İlan', profile.stats.products],
+                            ['Aktif', profile.stats.activeProducts],
+                            ['Teklif', profile.stats.bids],
+                            ['Favori', profile.stats.favorites],
+                            ['Satış', profile.stats.completedSales],
+                            ['Alış', profile.stats.completedPurchases]
+                        ].map(([label, value]) => `<div class="bg-gray-50 rounded-2xl p-4 text-center"><p class="text-2xl font-black text-orange-600">${value}</p><p class="text-[10px] font-black text-gray-400 uppercase">${label}</p></div>`).join('')}
+                    </div>
+                </div>
+                <div>
+                    <p class="text-sm font-black text-gray-700 mb-3">Favorilerim</p>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        ${profile.favorites.length ? profile.favorites.map(item => `
+                            <button onclick="toggleModal('modal-profile'); showDetails(${item.id})" class="text-left bg-gray-50 hover:bg-orange-50 border border-gray-100 rounded-2xl p-3 flex gap-3 transition">
+                                <img src="${item.img}" class="w-14 h-14 rounded-xl object-cover">
+                                <span>
+                                    <span class="block text-xs font-black text-gray-800 line-clamp-2">${escapeHtml(item.title)}</span>
+                                    <span class="block text-xs font-black text-orange-600 mt-1">${item.currentBid.toLocaleString()} ₺</span>
+                                    <span class="block text-[10px] text-gray-400 mt-1">${escapeHtml(item.statusLabel)}</span>
+                                </span>
+                            </button>
+                        `).join('') : '<p class="text-xs text-gray-400 italic">Henüz favori ilan yok.</p>'}
+                    </div>
+                </div>
+                <div class="mt-6 bg-indigo-50 border border-indigo-100 rounded-2xl p-4">
+                    <p class="text-sm font-black text-indigo-900 mb-2">İtiraz / destek talebi</p>
+                    <textarea id="appeal-message" class="w-full border border-indigo-100 rounded-xl p-3 text-sm h-24" placeholder="Adminin incelemesi için mesajınızı yazın"></textarea>
+                    <button onclick="sendAppeal()" class="mt-2 bg-indigo-900 text-white px-4 py-2 rounded-xl text-xs font-black">Gönder</button>
+                </div>
+            `;
+        }
+
+        function toggleReportBox(id) {
+            document.getElementById(id)?.classList.toggle('hidden');
+        }
+
+        function toggleMessageReport(messageId) {
+            document.getElementById(`message-report-${messageId}`)?.classList.toggle('hidden');
+        }
+
+        async function reportProduct(productId) {
+            const input = document.getElementById(`product-report-text-${productId}`);
+            const error = document.getElementById(`product-report-error-${productId}`);
+            const reason = input.value.trim();
+            if (error) error.classList.add('hidden');
+            if (reason.length < 5) {
+                if (error) {
+                    error.textContent = "Rapor nedeni en az 5 karakter olmalıdır.";
+                    error.classList.remove('hidden');
+                }
+                return;
+            }
+            const response = await fetch('/api/report_product', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ product_id: productId, reason })
+            });
+            const result = await response.json();
+            if (result.success) {
+                input.value = '';
+                toggleReportBox(`product-report-${productId}`);
+                showScreenNotice("Rapor gönderildi");
+            } else if (error) {
+                error.textContent = result.message || "Rapor gönderilemedi.";
+                error.classList.remove('hidden');
+            }
+        }
+
+        async function reportMessage(messageId) {
+            const input = document.getElementById(`message-report-text-${messageId}`);
+            const reason = input.value.trim();
+            if (reason.length < 5) {
+                showScreenNotice("Rapor nedeni en az 5 karakter olmalıdır.", "error");
+                return;
+            }
+            const response = await fetch('/api/report_message', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ message_id: messageId, reason })
+            });
+            const result = await response.json();
+            if (result.success) {
+                showScreenNotice("Mesaj raporlandı");
+                toggleMessageReport(messageId);
+            } else {
+                showScreenNotice(result.message || "Rapor gönderilemedi.", "error");
+            }
+        }
+
+        function toggleEditProductBox(productId) {
+            document.getElementById(`edit-product-box-${productId}`)?.classList.toggle('hidden');
+        }
+
+        async function saveOwnProductEdit(productId) {
+            const response = await fetch(`/api/edit_product/${productId}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    title: document.getElementById(`edit-product-title-${productId}`).value,
+                    description: document.getElementById(`edit-product-desc-${productId}`).value
+                })
+            });
+            const result = await response.json();
+            if (result.success) {
+                await fetchProducts(true);
+                await showDetails(productId);
+                showScreenNotice("İlan güncellendi");
+            } else {
+                showScreenNotice(result.message || "İlan güncellenemedi", "error");
+            }
+        }
+
+        async function rateSale(productId) {
+            const response = await fetch('/api/rate_sale', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    product_id: productId,
+                    score: document.getElementById(`rating-score-${productId}`).value,
+                    comment: document.getElementById(`rating-comment-${productId}`).value
+                })
+            });
+            const result = await response.json();
+            showScreenNotice(result.success ? "Puan kaydedildi" : (result.message || "Puan kaydedilemedi"), result.success ? "success" : "error");
+        }
+
+        async function sendAppeal() {
+            const input = document.getElementById('appeal-message');
+            const response = await fetch('/api/appeal', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ message: input.value })
+            });
+            const result = await response.json();
+            if (result.success) {
+                input.value = '';
+                showScreenNotice("İtiraz gönderildi");
+            } else {
+                showScreenNotice(result.message || "İtiraz gönderilemedi", "error");
+            }
+        }
+
+        function showScreenNotice(message, type = "success") {
+            const oldNotice = document.getElementById('screen-notice');
+            if (oldNotice) oldNotice.remove();
+
+            const notice = document.createElement('div');
+            notice.id = 'screen-notice';
+            const colorClass = type === "error" ? "bg-red-600" : "bg-green-600";
+            const iconClass = type === "error" ? "fa-circle-exclamation" : "fa-circle-check";
+            notice.className = `fixed top-24 left-1/2 -translate-x-1/2 z-[120] ${colorClass} text-white px-6 py-3 rounded-2xl shadow-2xl font-black text-sm flex items-center gap-2 transition-all duration-300 opacity-0 -translate-y-3`;
+            notice.innerHTML = `<i class="fa-solid ${iconClass}"></i><span>${message}</span>`;
+            document.body.appendChild(notice);
+
+            requestAnimationFrame(() => {
+                notice.classList.remove('opacity-0', '-translate-y-3');
+                notice.classList.add('opacity-100', 'translate-y-0');
+            });
+
+            setTimeout(() => {
+                notice.classList.add('opacity-0', '-translate-y-3');
+                setTimeout(() => notice.remove(), 300);
+            }, 2000);
+        }
+
+        function toggleSidebar() { document.getElementById('sidebar').classList.toggle('sidebar-closed'); document.getElementById('sidebar-overlay').classList.toggle('hidden'); }
+        function showMainPage() { activeDetailId = null; activeDetailImageIndex = 0; document.getElementById('main-page').classList.remove('hidden'); document.getElementById('detail-page').classList.add('hidden'); }
+        function toggleModal(id) { document.getElementById(id).classList.toggle('hidden'); }
+        function openListingModal() { toggleModal(appState.isAuthenticated ? 'modal-ilan' : 'modal-login'); }
+        function getRemainingTime(et) { const d = et - Date.now(); if(d<=0) return "DOLDU"; return `${Math.floor(d/3600000)}s ${Math.floor((d%3600000)/60000)}d`; }
+        function handleSearch() { const q = document.getElementById('search-input').value.toLowerCase(); currentViewMode = q ? { type: 'search', value: q } : { type: 'all' }; renderCurrentView(); }
+        
+        function sortProducts(t) { 
+            currentSortType = t;
+            renderCurrentView(); 
+        }
+
+        function initSidebar() {
+            const nav = document.getElementById('sidebar-nav');
+            let html = `<div onclick="selectCategory(this, 'Tümü'); toggleSidebar();" class="p-3 cursor-pointer rounded-lg bg-orange-100 text-orange-700 font-bold mb-2"><i class="fa-solid fa-border-all mr-3"></i> Tüm İlanlar <span class="cat-count" id="side-count-Tümü"></span></div>`;
+            Object.keys(categoryData).forEach(cat => {
+                const icon = categoryData[cat][0].icon;
+                html += `<div class="group"><div onclick="toggleSubmenu(this)" class="p-3 hover:bg-gray-50 cursor-pointer rounded flex justify-between items-center text-gray-700 font-semibold"><span><i class="fa-solid ${icon} mr-4 text-orange-600"></i>${cat}</span><i class="fa-solid fa-chevron-down text-xs rotate-icon"></i></div><ul class="submenu bg-gray-50/50">${categoryData[cat].map(b => `<li onclick="selectCategory(this, '${b.name}', true); toggleSidebar();" class="p-2 hover:bg-orange-50 cursor-pointer pl-12 text-sm text-gray-600">${b.name} <span class="cat-count" id="side-count-${b.name.replace(/\s/g, '')}"></span></li>`).join('')}</ul></div>`;
+            });
+            nav.innerHTML = html;
+        }
+        function initModalCategories() { const s = document.getElementById('new-cat'); Object.keys(categoryData).forEach(c => s.innerHTML += `<option value="${c}">${c}</option>`); updateSubCategories(); }
+        function updateSubCategories() { const c = document.getElementById('new-cat').value; const s = document.getElementById('new-brand'); s.innerHTML = ''; categoryData[c].forEach(b => s.innerHTML += `<option value="${b.name}" data-max="${b.maxPrice}">${b.name}</option>`); showBrandLimit(); }
+        function showBrandLimit() { const s = document.getElementById('new-brand'); const m = s.options[s.selectedIndex].dataset.max; }
+        function handleOneLiraOption(c) { const i = document.getElementById('new-price'); if(c.checked) { i.value = 1; i.min = 1; i.max = 1; i.readOnly = true; } else { i.value = ""; i.removeAttribute('max'); i.min = 1; i.readOnly = false; } }
+        function initImagePreview() {
+            document.getElementById('new-duration-days').value = String(siteSettings.default_duration_days || 7);
+            document.querySelectorAll('.new-img-input').forEach(input => {
+                input.addEventListener('change', renderImagePreviews);
+            });
+        }
+
+        function renderImagePreviews() {
+            const preview = document.getElementById('image-preview-list');
+            const inputs = Array.from(document.querySelectorAll('.new-img-input'));
+            if (!preview) return;
+            preview.innerHTML = "";
+
+            inputs.forEach((input, index) => {
+                const file = input.files[0];
+                if (!file) return;
+                const url = URL.createObjectURL(file);
+                preview.insertAdjacentHTML('beforeend', `
+                    <div class="relative rounded-xl overflow-hidden border border-gray-100">
+                        <img src="${url}" class="w-full h-16 object-cover">
+                        <button type="button" onclick="clearImageInput('${input.id}')" class="absolute right-1 top-1 bg-black/70 text-white w-5 h-5 rounded-full text-[10px]"><i class="fa-solid fa-xmark"></i></button>
+                        <span class="absolute left-1 bottom-1 bg-black/70 text-white text-[9px] px-1 rounded">${index === 0 ? 'Kapak' : index + 1}</span>
+                    </div>
+                `);
+            });
+        }
+
+        function clearImageInput(inputId) {
+            const input = document.getElementById(inputId);
+            if (input) input.value = "";
+            renderImagePreviews();
+        }
+
+        function readImageFile(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
+        async function addListing() {
+            const s = document.getElementById('new-brand').options[document.getElementById('new-brand').selectedIndex];
+            const titleInput = document.getElementById('new-title');
+            const productTitle = titleInput.value.trim();
+            if (productTitle === "") { showScreenNotice("Ürün başlığı zorunludur", "error"); titleInput.focus(); return; }
+
+            const imageInputs = Array.from(document.querySelectorAll('.new-img-input'));
+            const selectedFiles = imageInputs.map(input => input.files[0]).filter(Boolean);
+            if (selectedFiles.length === 0) { showScreenNotice("En az bir fotoğraf eklemelisiniz", "error"); document.getElementById('img-1').focus(); return; }
+            if (selectedFiles.length > siteSettings.max_images) { showScreenNotice(`En fazla ${siteSettings.max_images} fotoğraf ekleyebilirsiniz`, "error"); return; }
+
+            const startFromOne = document.getElementById('start-from-one').checked;
+            const startPriceInput = document.getElementById('new-price');
+            const startPrice = parseInt(startPriceInput.value);
+            if (startPriceInput.value.trim() === "" || Number.isNaN(startPrice)) { showScreenNotice("Başlangıç fiyatı zorunludur", "error"); startPriceInput.focus(); return; }
+            if (startFromOne && startPrice !== 1) { showScreenNotice("1 TL'den Başlat seçiliyken fiyat sadece 1 TL olabilir", "error"); return; }
+            if (startPrice < 1) { showScreenNotice("Başlangıç fiyatı en az 1 TL olmalıdır", "error"); return; }
+
+            const imgs = await Promise.all(selectedFiles.map(readImageFile));
+            const r = await fetch('/api/add_product', { 
+                method: 'POST', 
+                headers: { 'Content-Type': 'application/json' }, 
+                body: JSON.stringify({ 
+                    title: `${s.value} | ${productTitle}`, 
+                    category: document.getElementById('new-cat').value, 
+                    brand: s.value, 
+                    maxPrice: s.dataset.max, 
+                    desc: document.getElementById('new-desc').value, 
+                    startPrice: startPrice, 
+                    startFromOne: startFromOne,
+                    durationDays: document.getElementById('new-duration-days').value,
+                    images: imgs
+                }) 
+            });
+            const result = await r.json();
+            if(result.success) {
+                toggleModal('modal-ilan');
+                document.querySelectorAll('.new-img-input').forEach(input => input.value = "");
+                document.getElementById('image-preview-list').innerHTML = "";
+                document.getElementById('new-title').value = "";
+                document.getElementById('new-desc').value = "";
+                document.getElementById('new-price').value = "";
+                await fetchProducts();
+                await loadNotifications();
+                showScreenNotice("İlan yayınlandı");
+            }
+            else { showScreenNotice(result.message || "İlan yayınlanamadı", "error"); }
+        }
+        function updateCounts() { /* Sayım logic */ }
+        function toggleSubmenu(e) { e.classList.toggle('open'); e.nextElementSibling.classList.toggle('open'); }
+        function selectCategory(el, name, isBrand = false) { document.getElementById('current-category-title').innerText = name; currentViewMode = name==="Tümü" ? { type: 'all' } : { type: isBrand ? 'brand' : 'category', value: name }; renderCurrentView(); }
+        function filterMyProducts() { if(!currentUserId) { toggleModal('modal-login'); return; } currentViewMode = { type: 'mine' }; renderCurrentView(); showMainPage(); }
+        function filterMyBids() { if(!currentUserId) { toggleModal('modal-login'); return; } currentViewMode = { type: 'my_bids' }; renderCurrentView(); showMainPage(); }
+        function filterFavorites() { if(!currentUserId) { toggleModal('modal-login'); return; } currentViewMode = { type: 'favorites' }; document.getElementById('current-category-title').innerText = 'Favoriler'; renderCurrentView(); showMainPage(); }
+        setInterval(() => { document.querySelectorAll('.timer-display').forEach(el => { const p = productsData.find(prod => prod.id == el.dataset.id); if (p) el.innerText = getRemainingTime(p.endTime); }); }, 60000);
+    </script>
+</body>
+</html>

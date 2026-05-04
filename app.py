@@ -1,0 +1,1754 @@
+import os
+import re
+import json
+import csv
+import io
+import shutil
+import hmac
+import hashlib
+import binascii
+from functools import lru_cache
+from flask import Flask, render_template, request, jsonify, session, redirect, url_for, flash, Response
+from flask_sqlalchemy import SQLAlchemy
+from flask_login import LoginManager, UserMixin, login_user, logout_user, login_required, current_user
+from datetime import datetime, timedelta
+
+def load_env_file(path='.env'):
+    if not os.path.exists(path):
+        return
+
+    with open(path, encoding='utf-8') as env_file:
+        for line in env_file:
+            line = line.strip()
+            if not line or line.startswith('#') or '=' not in line:
+                continue
+            key, value = line.split('=', 1)
+            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    load_env_file()
+
+app = Flask(__name__)
+app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'cok-gizli-bir-anahtar-123')
+database_url = os.environ.get('DATABASE_URL', 'sqlite:///goktug.db')
+if database_url.startswith('postgres://'):
+    database_url = database_url.replace('postgres://', 'postgresql://', 1)
+app.config['SQLALCHEMY_DATABASE_URI'] = database_url
+app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+
+db = SQLAlchemy(app)
+login_manager = LoginManager()
+login_manager.init_app(app)
+login_manager.login_view = 'index'
+
+def generate_password_hash(password, method='pbkdf2:sha256', salt_length=16):
+    if not password:
+        raise ValueError("Password must not be empty.")
+    parts = method.split(':')
+    if len(parts) == 2 and parts == ['pbkdf2', 'sha256']:
+        iterations = 260000
+    elif len(parts) == 3 and parts[0] == 'pbkdf2' and parts[1] == 'sha256':
+        iterations = int(parts[2])
+    else:
+        raise ValueError(f"Unsupported hash method '{method}'")
+
+    salt = os.urandom(salt_length)
+    hash_bytes = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt, iterations)
+    return f"pbkdf2:sha256:{iterations}${binascii.hexlify(salt).decode('ascii')}${binascii.hexlify(hash_bytes).decode('ascii')}"
+
+
+def check_password_hash(pwhash, password):
+    if not pwhash or not password:
+        return False
+    try:
+        method, algo, rest = pwhash.split(':', 2)
+        if method != 'pbkdf2' or algo != 'sha256':
+            return False
+
+        iterations, salt_hex, hash_hex = rest.split('$', 2)
+        iterations = int(iterations)
+        salt = binascii.unhexlify(salt_hex)
+        expected_hash = binascii.unhexlify(hash_hex)
+        test_hash = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt, iterations)
+        return hmac.compare_digest(test_hash, expected_hash)
+    except (ValueError, TypeError, binascii.Error):
+        return False
+
+# Modeller
+class User(UserMixin, db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    email = db.Column(db.String(120), unique=True, nullable=False)
+    name = db.Column(db.String(100), nullable=False)
+    password = db.Column(db.String(200), nullable=False)
+    role = db.Column(db.String(20), default='user')
+    ban_until = db.Column(db.DateTime, nullable=True)
+    phone = db.Column(db.String(20), nullable=True)
+    city = db.Column(db.String(100), nullable=True)
+    district = db.Column(db.String(100), nullable=True)
+    neighborhood = db.Column(db.String(100), nullable=True)
+    withdraw_count = db.Column(db.Integer, default=0)
+    
+    products = db.relationship('Product', backref='owner', foreign_keys='Product.owner_id', cascade="all, delete-orphan", lazy=True)
+    bids = db.relationship('Bid', backref='user', cascade="all, delete-orphan", lazy=True)
+    chat_messages = db.relationship('ChatMessage', backref='user', cascade="all, delete-orphan", lazy=True)
+    favorites = db.relationship('Favorite', backref='user', cascade="all, delete-orphan", lazy=True)
+    notifications = db.relationship('Notification', backref='user', cascade="all, delete-orphan", lazy=True)
+
+    @property
+    def is_banned(self):
+        return self.ban_until is not None and self.ban_until > datetime.now()
+
+class Product(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(200), nullable=False)
+    category = db.Column(db.String(100), nullable=False)
+    brand = db.Column(db.String(100), nullable=False)
+    max_price = db.Column(db.Integer, nullable=False)
+    description = db.Column(db.Text)
+    start_price = db.Column(db.Integer, nullable=False)
+    current_bid = db.Column(db.Integer, nullable=False)
+    image_url = db.Column(db.String(500)) # Ana resim
+    image_urls = db.Column(db.Text) # JSON string for up to 5 images
+    end_time = db.Column(db.DateTime, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    owner_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    owner_name = db.Column(db.String(100))
+    
+    # status: 'active', 'pending_seller_approval', 'pending_bidder_action', 'seller_info_confirmation', 'completed', 'cancelled'
+    status = db.Column(db.String(50), default='active') 
+    matched_user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+    
+    bids = db.relationship('Bid', backref='product', cascade="all, delete-orphan", lazy=True)
+    chat_messages = db.relationship('ChatMessage', backref='product', cascade="all, delete-orphan", lazy=True)
+    favorites = db.relationship('Favorite', backref='product', cascade="all, delete-orphan", lazy=True)
+    matched_user = db.relationship('User', foreign_keys=[matched_user_id])
+
+class Bid(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    amount = db.Column(db.Integer, nullable=False)
+    timestamp = db.Column(db.DateTime, default=datetime.utcnow)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=False)
+    user_name = db.Column(db.String(100))
+    is_active = db.Column(db.Boolean, default=True)
+
+class ChatMessage(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    message = db.Column(db.String(500), nullable=False)
+    timestamp = db.Column(db.DateTime, default=datetime.utcnow)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=False)
+    user_name = db.Column(db.String(100))
+
+class Favorite(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    __table_args__ = (db.UniqueConstraint('user_id', 'product_id', name='unique_user_product_favorite'),)
+
+class Notification(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    title = db.Column(db.String(120), nullable=False)
+    message = db.Column(db.String(300), nullable=False)
+    notification_type = db.Column(db.String(40), default='info')
+    product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=True)
+    is_read = db.Column(db.Boolean, default=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+class Report(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    reporter_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=True)
+    message_id = db.Column(db.Integer, db.ForeignKey('chat_message.id'), nullable=True)
+    target_type = db.Column(db.String(20), nullable=False)
+    reason = db.Column(db.String(300), nullable=False)
+    status = db.Column(db.String(20), default='open')
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    resolved_at = db.Column(db.DateTime, nullable=True)
+    resolved_by_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+
+class SiteSetting(db.Model):
+    key = db.Column(db.String(80), primary_key=True)
+    value = db.Column(db.String(300), nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+class Announcement(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(120), nullable=False)
+    message = db.Column(db.String(500), nullable=False)
+    is_active = db.Column(db.Boolean, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_by_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+
+class AdminLog(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    admin_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+    action = db.Column(db.String(80), nullable=False)
+    target_type = db.Column(db.String(40), nullable=True)
+    target_id = db.Column(db.Integer, nullable=True)
+    detail = db.Column(db.String(500), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+class AdminNote(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    admin_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+    product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=True)
+    note = db.Column(db.String(500), nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+class UserModeration(db.Model):
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), primary_key=True)
+    chat_ban_until = db.Column(db.DateTime, nullable=True)
+    phone_verified = db.Column(db.Boolean, default=False)
+    email_verified = db.Column(db.Boolean, default=False)
+    warning_count = db.Column(db.Integer, default=0)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+class ProductModeration(db.Model):
+    product_id = db.Column(db.Integer, db.ForeignKey('product.id'), primary_key=True)
+    is_hidden = db.Column(db.Boolean, default=False)
+    image_flagged = db.Column(db.Boolean, default=False)
+    reason = db.Column(db.String(300), nullable=True)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+class Rating(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=False)
+    rater_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    rated_user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    score = db.Column(db.Integer, nullable=False)
+    comment = db.Column(db.String(300), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    __table_args__ = (db.UniqueConstraint('product_id', 'rater_id', 'rated_user_id', name='unique_sale_rating'),)
+
+class Appeal(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    report_id = db.Column(db.Integer, db.ForeignKey('report.id'), nullable=True)
+    message = db.Column(db.String(500), nullable=False)
+    status = db.Column(db.String(20), default='open')
+    admin_response = db.Column(db.String(500), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    resolved_at = db.Column(db.DateTime, nullable=True)
+
+@login_manager.user_loader
+def load_user(user_id):
+    return User.query.get(int(user_id))
+
+def get_product_participants(product):
+    participants = {}
+    for bid in sorted(product.bids, key=lambda b: b.timestamp or datetime.min):
+        participant = participants.setdefault(bid.user_id, {
+            "user_id": bid.user_id,
+            "user_name": bid.user_name,
+            "last_amount": bid.amount,
+            "bid_count": 0
+        })
+        participant["user_name"] = bid.user_name
+        participant["last_amount"] = max(participant["last_amount"], bid.amount)
+        participant["bid_count"] += 1
+
+    return sorted(participants.values(), key=lambda p: p["last_amount"], reverse=True)
+
+def get_product_images(product):
+    if not product.image_urls:
+        return [product.image_url] if product.image_url else []
+
+    try:
+        images = json.loads(product.image_urls)
+        if isinstance(images, list):
+            return images
+    except (TypeError, ValueError):
+        pass
+
+    return product.image_urls.split(',')
+
+def format_product_location(product):
+    owner = product.owner
+    city = owner.city if owner else None
+    district = owner.district if owner else None
+    parts = [part for part in (city, district) if part]
+    return " / ".join(parts) if parts else "Konum yok"
+
+def get_product_status_label(status):
+    labels = {
+        "active": "Aktif",
+        "pending_seller_approval": "Satıcı Onayı",
+        "pending_bidder_action": "Alıcı Onayı",
+        "seller_info_confirmation": "Bilgi Onayı",
+        "completed": "Satıldı",
+        "cancelled": "İptal"
+    }
+    return labels.get(status, status or "Aktif")
+
+def create_notification(user_id, title, message, notification_type='info', product_id=None):
+    if not user_id:
+        return
+
+    db.session.add(Notification(
+        user_id=user_id,
+        title=title,
+        message=message[:300],
+        notification_type=notification_type,
+        product_id=product_id
+    ))
+
+def notify_product_watchers(product, sender_id, title, message, notification_type='chat'):
+    user_ids = {product.owner_id}
+    user_ids.update(bid.user_id for bid in product.bids)
+    user_ids.update(favorite.user_id for favorite in product.favorites)
+    user_ids.discard(sender_id)
+
+    for user_id in user_ids:
+        create_notification(user_id, title, message, notification_type, product.id)
+
+DEFAULT_SITE_SETTINGS = {
+    "min_bid": "5",
+    "bid_step": "5",
+    "chat_spam_seconds": "5",
+    "default_duration_days": "7",
+    "max_images": "5",
+    "maintenance_mode": "0"
+}
+
+def get_site_settings():
+    settings = DEFAULT_SITE_SETTINGS.copy()
+    for setting in SiteSetting.query.all():
+        settings[setting.key] = setting.value
+
+    return {
+        "min_bid": int(settings.get("min_bid", 5)),
+        "bid_step": int(settings.get("bid_step", 5)),
+        "chat_spam_seconds": int(settings.get("chat_spam_seconds", 5)),
+        "default_duration_days": int(settings.get("default_duration_days", 7)),
+        "max_images": int(settings.get("max_images", 5)),
+        "maintenance_mode": settings.get("maintenance_mode", "0") == "1"
+    }
+
+def update_site_setting(key, value):
+    setting = SiteSetting.query.get(key)
+    if setting:
+        setting.value = str(value)
+    else:
+        db.session.add(SiteSetting(key=key, value=str(value)))
+
+def log_admin_action(action, target_type=None, target_id=None, detail=None):
+    admin_id = current_user.id if current_user.is_authenticated else None
+    db.session.add(AdminLog(
+        admin_id=admin_id,
+        action=action,
+        target_type=target_type,
+        target_id=target_id,
+        detail=(detail or "")[:500]
+    ))
+
+def calculate_user_risk(user):
+    report_count = Report.query.filter(
+        Report.status == 'open',
+        Report.product_id.in_([product.id for product in user.products] or [-1])
+    ).count()
+    message_report_count = Report.query.join(ChatMessage, Report.message_id == ChatMessage.id).filter(
+        Report.status == 'open',
+        ChatMessage.user_id == user.id
+    ).count()
+    total_reports = report_count + message_report_count
+    score = total_reports * 2 + (user.withdraw_count or 0)
+    if user.is_banned or score >= 5:
+        label = "Yüksek"
+    elif score >= 2:
+        label = "Orta"
+    else:
+        label = "Düşük"
+
+    return {
+        "label": label,
+        "score": score,
+        "report_count": total_reports,
+        "withdraw_count": user.withdraw_count or 0
+    }
+
+def get_user_moderation(user_id):
+    moderation = UserModeration.query.get(user_id)
+    if not moderation:
+        moderation = UserModeration(user_id=user_id)
+        db.session.add(moderation)
+    return moderation
+
+def get_product_moderation(product_id):
+    moderation = ProductModeration.query.get(product_id)
+    if not moderation:
+        moderation = ProductModeration(product_id=product_id)
+        db.session.add(moderation)
+    return moderation
+
+def is_chat_banned(user):
+    moderation = UserModeration.query.get(user.id)
+    return bool(moderation and moderation.chat_ban_until and moderation.chat_ban_until > datetime.now())
+
+def get_user_rating_summary(user_id):
+    ratings = Rating.query.filter_by(rated_user_id=user_id).all()
+    if not ratings:
+        return {"count": 0, "average": 0}
+    average = round(sum(rating.score for rating in ratings) / len(ratings), 1)
+    return {"count": len(ratings), "average": average}
+
+def is_product_visible_to_current_user(product):
+    moderation = ProductModeration.query.get(product.id)
+    if not moderation or not moderation.is_hidden:
+        return True
+    if not current_user.is_authenticated:
+        return False
+    return is_admin_user() or product.owner_id == current_user.id
+
+def auto_moderate_user(user):
+    risk = calculate_user_risk(user)
+    moderation = get_user_moderation(user.id)
+    changed = False
+    if risk["report_count"] >= 3 and moderation.warning_count < 1:
+        moderation.warning_count += 1
+        create_notification(user.id, "Uyarı", "Hakkınızda gelen raporlar nedeniyle hesabınız izlemeye alındı.", "warning")
+        changed = True
+    if risk["report_count"] >= 5 and not is_chat_banned(user):
+        moderation.chat_ban_until = datetime.now() + timedelta(days=7)
+        create_notification(user.id, "Sohbet kısıtlandı", "Rapor yoğunluğu nedeniyle sohbetiniz 7 gün kısıtlandı.", "warning")
+        changed = True
+    return changed
+
+BLOCKED_CHAT_EXACT_TERMS = {
+    'amk', 'aq', 'oc', 'pic', 'got', 'ibne', 'kahpe', 'kaltak',
+    'pezevenk', 'gavat', 'haysiyetsiz', 'karaktersiz', 'adi',
+    'mal', 'salak', 'gerizekali', 'aptal', 'sik', 'bok', 'b0k',
+    'puşt', 'pust', 'it', 'kopek', 'köpek', 'hayvan', 'dangalak',
+    'angut', 'dingil', 'ezik', 'yavşak', 'yavsak', 'şerefsiz',
+    'serefsiz', 'srefsiz', 'namussuz'
+}
+
+BLOCKED_CHAT_PREFIXES = (
+    'orospu', 'siktir', 'sikik', 'siker', 'sikey', 'sikim',
+    'sikis', 'sikiş', 'sikt', 'sikm', 'yarrak', 'yarak', 'amcik', 'amcık',
+    'amina', 'amına', 'gotveren', 'götveren', 'anan', 'anneni',
+    'anani', 'ananı', 'bacini', 'bacını', 'avrad', 'sülale',
+    'sulale', 'seref', 'şeref', 'namus'
+)
+
+BLOCKED_CHAT_PHRASES = (
+    'anani', 'ananı', 'anneni', 'ananin', 'ananın',
+    'bacini', 'bacını', 'bacinin', 'bacının',
+    'avradini', 'avradını', 'sulaleni', 'sülaleni'
+)
+
+@lru_cache(maxsize=1)
+def load_external_profanity_terms():
+    terms_path = os.path.join(app.root_path, 'data', 'profanity_tr.txt')
+    if not os.path.exists(terms_path):
+        return set()
+
+    terms = set()
+    with open(terms_path, encoding='utf-8-sig') as terms_file:
+        for line in terms_file:
+            term = line.strip()
+            if term and not term.startswith('#'):
+                terms.add(normalize_chat_text(term))
+    return terms
+
+def normalize_chat_text(text):
+    replacements = str.maketrans({
+        'ı': 'i',
+        'İ': 'i',
+        'ş': 's',
+        'Ş': 's',
+        'ğ': 'g',
+        'Ğ': 'g',
+        'ü': 'u',
+        'Ü': 'u',
+        'ö': 'o',
+        'Ö': 'o',
+        'ç': 'c',
+        'Ç': 'c',
+        '@': 'a',
+        '4': 'a',
+        '1': 'i',
+        '!': 'i',
+        '3': 'e',
+        '0': 'o',
+        '5': 's',
+        '$': 's',
+        '7': 't'
+    })
+    normalized = text.lower().translate(replacements)
+    return re.sub(r'([a-z0-9])\1{2,}', r'\1', normalized)
+
+def contains_blocked_chat_text(text):
+    normalized = normalize_chat_text(text)
+    compact = re.sub(r'[^a-z0-9]+', ' ', normalized)
+    tokens = [token for token in compact.split() if token]
+    squeezed = ''.join(tokens)
+    candidates = tokens + ([squeezed] if squeezed else [])
+    external_terms = load_external_profanity_terms()
+
+    for candidate in candidates:
+        if candidate in BLOCKED_CHAT_EXACT_TERMS:
+            return True
+        if any(candidate.startswith(prefix) for prefix in BLOCKED_CHAT_PREFIXES):
+            return True
+        if candidate in external_terms:
+            return True
+
+    if any(phrase in squeezed for phrase in BLOCKED_CHAT_PHRASES):
+        return True
+    if any(term and term in squeezed for term in external_terms if len(term) >= 3):
+        return True
+
+    return any(term in squeezed for term in {'amk', 'aq', 'oc'})
+
+def cleanup_expired_products():
+    expired_products = Product.query.filter(
+        Product.status == 'active',
+        Product.end_time <= datetime.now()
+    ).all()
+
+    if expired_products:
+        for product in expired_products:
+            db.session.delete(product)
+        db.session.commit()
+
+# API Rotaları
+def ensure_configured_admin():
+    admin_email = os.environ.get('ADMIN_EMAIL')
+    admin_password = os.environ.get('ADMIN_PASSWORD')
+    admin_name = os.environ.get('ADMIN_NAME', 'Admin')
+
+    if not admin_email or not admin_password:
+        return
+
+    User.query.filter(User.role == 'admin', User.email != admin_email).update(
+        {User.role: 'user'},
+        synchronize_session=False
+    )
+
+    admin_user = User.query.filter_by(email=admin_email).first()
+    if admin_user:
+        changed = False
+        if admin_user.role != 'admin':
+            admin_user.role = 'admin'
+            changed = True
+        if admin_user.name != admin_name:
+            admin_user.name = admin_name
+            changed = True
+        if not check_password_hash(admin_user.password, admin_password):
+            admin_user.password = generate_password_hash(admin_password, method='pbkdf2:sha256')
+            changed = True
+        if changed:
+            db.session.commit()
+        return
+
+    new_admin = User(
+        email=admin_email,
+        name=admin_name,
+        password=generate_password_hash(admin_password, method='pbkdf2:sha256'),
+        role='admin'
+    )
+    db.session.add(new_admin)
+    db.session.commit()
+
+def is_admin_user(user=None):
+    user = user or current_user
+    if not user or not user.is_authenticated:
+        return False
+
+    admin_email = os.environ.get('ADMIN_EMAIL')
+    if admin_email and user.email != admin_email:
+        return False
+
+    return user.role == 'admin'
+
+@app.before_request
+def bootstrap_configured_admin():
+    if not getattr(app, '_configured_admin_checked', False):
+        db.create_all()
+        ensure_configured_admin()
+        app._configured_admin_checked = True
+    if request.method in {'POST', 'DELETE', 'PATCH'} and request.path.startswith('/api/'):
+        if get_site_settings()["maintenance_mode"] and not is_admin_user():
+            return jsonify({"success": False, "message": "Site bakım modunda. Lütfen daha sonra tekrar deneyin."}), 503
+
+@app.route('/api/products', methods=['GET'])
+def get_products():
+    cleanup_expired_products()
+    products = Product.query.order_by(Product.id.desc()).all()
+    favorite_product_ids = set()
+    if current_user.is_authenticated:
+        favorite_product_ids = {
+            favorite.product_id
+            for favorite in Favorite.query.filter_by(user_id=current_user.id).all()
+        }
+    output = []
+    for p in products:
+        if not is_product_visible_to_current_user(p):
+            continue
+        moderation = ProductModeration.query.get(p.id)
+        owner_moderation = UserModeration.query.get(p.owner_id)
+        owner_rating = get_user_rating_summary(p.owner_id)
+        prod_data = {
+            "id": p.id,
+            "title": p.title,
+            "category": p.category,
+            "brand": p.brand,
+            "maxPrice": p.max_price,
+            "desc": p.description,
+            "startPrice": p.start_price,
+            "currentBid": p.current_bid,
+            "img": p.image_url,
+            "imgs": get_product_images(p),
+            "endTime": p.end_time.timestamp() * 1000,
+            "createdAt": p.created_at.timestamp() * 1000,
+            "owner_id": p.owner_id,
+            "owner_name": p.owner_name,
+            "owner_verified": bool(owner_moderation and (owner_moderation.phone_verified or owner_moderation.email_verified)),
+            "owner_rating": owner_rating,
+            "location": format_product_location(p),
+            "status": p.status,
+            "statusLabel": get_product_status_label(p.status),
+            "isHidden": bool(moderation and moderation.is_hidden),
+            "imageFlagged": bool(moderation and moderation.image_flagged),
+            "matched_user_id": p.matched_user_id,
+            "participants": get_product_participants(p),
+            "bidCount": len(p.bids),
+            "messageCount": len(p.chat_messages),
+            "favoriteCount": len(p.favorites),
+            "isFavorite": p.id in favorite_product_ids
+        }
+        
+        if current_user.is_authenticated:
+            if p.status == 'completed' and (current_user.id == p.owner_id or current_user.id == p.matched_user_id):
+                seller = User.query.get(p.owner_id)
+                prod_data["seller_info"] = {
+                    "phone": seller.phone,
+                    "email": seller.email,
+                    "location": f"{seller.city} / {seller.district} / {seller.neighborhood}"
+                }
+        output.append(prod_data)
+    return jsonify(output)
+
+@app.route('/api/place_bid', methods=['POST'])
+@login_required
+def place_bid():
+    if current_user.ban_until and current_user.ban_until > datetime.now():
+        return jsonify({"success": False, "message": f"Hesabınız banlıdır."}), 403
+
+    settings = get_site_settings()
+    data = request.json
+    product_id = data.get('product_id')
+    try:
+        amount = int(data.get('amount'))
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "message": "Geçerli bir teklif giriniz."}), 400
+
+    if amount < settings["min_bid"]:
+        return jsonify({"success": False, "message": f"Teklif en az {settings['min_bid']} TL olmalıdır."}), 400
+
+    if amount % settings["bid_step"] != 0:
+        return jsonify({"success": False, "message": f"Teklifler {settings['bid_step']} TL ve katları olmalıdır."}), 400
+
+    product = Product.query.get(product_id)
+    if not product or product.status != 'active':
+        return jsonify({"success": False, "message": "Bu ürün şu an tekliflere kapalı"}), 400
+
+    if product.end_time <= datetime.now():
+        db.session.delete(product)
+        db.session.commit()
+        return jsonify({"success": False, "message": "Bu ilanın süresi dolduğu için kaldırıldı."}), 400
+
+    if amount < product.start_price:
+        return jsonify({"success": False, "message": f"Teklif başlangıç fiyatından ({product.start_price} ₺) düşük olamaz"}), 400
+
+    # Mevcut teklifleri kontrol et
+    existing_bids_count = Bid.query.filter_by(product_id=product.id).count()
+    
+    if existing_bids_count > 0 and amount <= product.current_bid:
+        return jsonify({"success": False, "message": "Teklif mevcut fiyattan yüksek olmalıdır"}), 400
+
+    if amount > product.max_price:
+        return jsonify({"success": False, "message": f"Maksimum teklif sınırı {product.max_price} ₺"}), 400
+
+    # Yeni teklifi kaydet
+    previous_bidder_id = product.matched_user_id
+    new_bid = Bid(amount=amount, user_id=current_user.id, product_id=product.id, user_name=current_user.name)
+    db.session.add(new_bid)
+    
+    # Ürünün son teklifini ve en yüksek teklif vereni güncelle
+    product.current_bid = amount
+    product.matched_user_id = current_user.id
+
+    create_notification(
+        product.owner_id,
+        "Yeni teklif geldi",
+        f"{current_user.name}, {product.title} ilanına {amount} TL teklif verdi.",
+        "bid",
+        product.id
+    )
+    if previous_bidder_id and previous_bidder_id != current_user.id:
+        create_notification(
+            previous_bidder_id,
+            "Teklifiniz geçildi",
+            f"{product.title} ilanında daha yüksek teklif verildi.",
+            "bid",
+            product.id
+        )
+    
+    db.session.commit()
+
+    return jsonify({"success": True, "current_bid": product.current_bid})
+
+@app.route('/api/product_bids/<int:product_id>', methods=['GET'])
+@login_required
+def get_product_bids(product_id):
+    product = Product.query.get(product_id)
+    if not product:
+        return jsonify({"success": False, "message": "Ürün bulunamadı"}), 404
+    
+    bids = Bid.query.filter_by(product_id=product_id).order_by(Bid.amount.desc()).all()
+    output = []
+    for b in bids:
+        output.append({
+            "id": b.id,
+            "amount": b.amount,
+            "user_name": b.user_name,
+            "user_id": b.user_id,
+            "timestamp": b.timestamp.strftime('%H:%M:%S')
+        })
+    return jsonify(output)
+
+@app.route('/api/product_messages/<int:product_id>', methods=['GET'])
+@login_required
+def get_product_messages(product_id):
+    product = Product.query.get(product_id)
+    if not product:
+        return jsonify({"success": False, "message": "İlan bulunamadı."}), 404
+    if not is_product_visible_to_current_user(product):
+        return jsonify({"success": False, "message": "İlan yayında değil."}), 404
+
+    messages = ChatMessage.query.filter_by(product_id=product_id).order_by(ChatMessage.timestamp.asc()).limit(100).all()
+    return jsonify([{
+        "id": message.id,
+        "message": message.message,
+        "user_id": message.user_id,
+        "user_name": message.user_name,
+        "is_admin": is_admin_user(message.user),
+        "timestamp": message.timestamp.strftime('%H:%M')
+    } for message in messages])
+
+@app.route('/api/product_messages', methods=['POST'])
+@login_required
+def add_product_message():
+    settings = get_site_settings()
+    data = request.json or {}
+    product_id = data.get('product_id')
+    message_text = str(data.get('message', '')).strip()
+
+    product = Product.query.get(product_id)
+    if not product:
+        return jsonify({"success": False, "message": "İlan bulunamadı."}), 404
+
+    if not message_text:
+        return jsonify({"success": False, "message": "Mesaj yazmak zorundasınız."}), 400
+
+    if len(message_text) > 500:
+        return jsonify({"success": False, "message": "Mesaj en fazla 500 karakter olabilir."}), 400
+
+    last_message = ChatMessage.query.filter_by(
+        product_id=product.id,
+        user_id=current_user.id
+    ).order_by(ChatMessage.timestamp.desc()).first()
+    if last_message:
+        seconds_since_last_message = (datetime.utcnow() - last_message.timestamp).total_seconds()
+        if seconds_since_last_message < settings["chat_spam_seconds"]:
+            wait_seconds = max(1, int(settings["chat_spam_seconds"] - seconds_since_last_message))
+            return jsonify({"success": False, "message": f"Spam koruması: {wait_seconds} saniye sonra tekrar yazabilirsiniz."}), 429
+
+    if contains_blocked_chat_text(message_text):
+        return jsonify({"success": False, "message": "Mesajınız uygunsuz kelime içerdiği için gönderilmedi."}), 400
+
+    chat_message = ChatMessage(
+        message=message_text,
+        user_id=current_user.id,
+        product_id=product.id,
+        user_name=current_user.name
+    )
+    db.session.add(chat_message)
+    notify_product_watchers(
+        product,
+        current_user.id,
+        "Yeni sohbet mesajı",
+        f"{product.title} ilanında yeni mesaj var.",
+        "chat"
+    )
+    db.session.commit()
+
+    return jsonify({"success": True})
+
+@app.route('/api/favorites/toggle', methods=['POST'])
+@login_required
+def toggle_favorite():
+    data = request.json or {}
+    product = Product.query.get(data.get('product_id'))
+    if not product:
+        return jsonify({"success": False, "message": "İlan bulunamadı."}), 404
+    if is_chat_banned(current_user):
+        return jsonify({"success": False, "message": "Sohbet kullanımınız geçici olarak kısıtlandı."}), 403
+
+    favorite = Favorite.query.filter_by(user_id=current_user.id, product_id=product.id).first()
+    if favorite:
+        db.session.delete(favorite)
+        is_favorite = False
+    else:
+        db.session.add(Favorite(user_id=current_user.id, product_id=product.id))
+        is_favorite = True
+
+    db.session.commit()
+    return jsonify({
+        "success": True,
+        "isFavorite": is_favorite,
+        "favoriteCount": Favorite.query.filter_by(product_id=product.id).count()
+    })
+
+@app.route('/api/notifications', methods=['GET'])
+@login_required
+def get_notifications():
+    notifications = Notification.query.filter_by(user_id=current_user.id).order_by(Notification.created_at.desc()).limit(30).all()
+    unread_count = Notification.query.filter_by(user_id=current_user.id, is_read=False).count()
+    return jsonify({
+        "unreadCount": unread_count,
+        "items": [{
+            "id": notification.id,
+            "title": notification.title,
+            "message": notification.message,
+            "type": notification.notification_type,
+            "product_id": notification.product_id,
+            "is_read": notification.is_read,
+            "created_at": notification.created_at.strftime('%d.%m.%Y %H:%M')
+        } for notification in notifications]
+    })
+
+@app.route('/api/notifications/read', methods=['POST'])
+@login_required
+def mark_notifications_read():
+    Notification.query.filter_by(user_id=current_user.id, is_read=False).update(
+        {Notification.is_read: True},
+        synchronize_session=False
+    )
+    db.session.commit()
+    return jsonify({"success": True})
+
+@app.route('/api/profile', methods=['GET'])
+@login_required
+def get_profile():
+    favorites = Favorite.query.filter_by(user_id=current_user.id).order_by(Favorite.created_at.desc()).all()
+    active_products = [product for product in current_user.products if product.status == 'active']
+    completed_products = [product for product in current_user.products if product.status == 'completed']
+    won_products = Product.query.filter_by(matched_user_id=current_user.id, status='completed').all()
+    moderation = UserModeration.query.get(current_user.id)
+    rating_summary = get_user_rating_summary(current_user.id)
+
+    return jsonify({
+        "user": {
+            "name": current_user.name,
+            "email": current_user.email,
+            "phone": current_user.phone,
+            "location": " / ".join(part for part in (current_user.city, current_user.district, current_user.neighborhood) if part),
+            "phone_verified": bool(moderation and moderation.phone_verified),
+            "email_verified": bool(moderation and moderation.email_verified),
+            "chat_banned": is_chat_banned(current_user),
+            "rating": rating_summary
+        },
+        "stats": {
+            "products": len(current_user.products),
+            "activeProducts": len(active_products),
+            "bids": len(current_user.bids),
+            "favorites": len(favorites),
+            "completedSales": len(completed_products),
+            "completedPurchases": len(won_products)
+        },
+        "favorites": [{
+            "id": favorite.product.id,
+            "title": favorite.product.title,
+            "currentBid": favorite.product.current_bid,
+            "img": favorite.product.image_url,
+            "statusLabel": get_product_status_label(favorite.product.status)
+        } for favorite in favorites if favorite.product]
+    })
+
+@app.route('/api/report_product', methods=['POST'])
+@login_required
+def report_product():
+    data = request.json or {}
+    product = Product.query.get(data.get('product_id'))
+    reason = str(data.get('reason', '')).strip()
+    if not product:
+        return jsonify({"success": False, "message": "İlan bulunamadı."}), 404
+    if len(reason) < 5:
+        return jsonify({"success": False, "message": "Rapor nedeni en az 5 karakter olmalıdır."}), 400
+
+    db.session.add(Report(
+        reporter_id=current_user.id,
+        product_id=product.id,
+        target_type='product',
+        reason=reason[:300]
+    ))
+    auto_moderate_user(product.owner)
+    db.session.commit()
+    return jsonify({"success": True})
+
+@app.route('/api/report_message', methods=['POST'])
+@login_required
+def report_message():
+    data = request.json or {}
+    message = ChatMessage.query.get(data.get('message_id'))
+    reason = str(data.get('reason', '')).strip()
+    if not message:
+        return jsonify({"success": False, "message": "Mesaj bulunamadı."}), 404
+    if len(reason) < 5:
+        return jsonify({"success": False, "message": "Rapor nedeni en az 5 karakter olmalıdır."}), 400
+
+    db.session.add(Report(
+        reporter_id=current_user.id,
+        product_id=message.product_id,
+        message_id=message.id,
+        target_type='message',
+        reason=reason[:300]
+    ))
+    auto_moderate_user(message.user)
+    db.session.commit()
+    return jsonify({"success": True})
+
+@app.route('/api/approve_bid', methods=['POST'])
+@login_required
+def approve_bid():
+    data = request.json
+    bid_id = data.get('bid_id')
+    bid = Bid.query.get(bid_id)
+    
+    if not bid:
+        return jsonify({"success": False, "message": "Teklif bulunamadı"}), 404
+        
+    product = Product.query.get(bid.product_id)
+    if not product or product.owner_id != current_user.id:
+        return jsonify({"success": False, "message": "Yetkisiz işlem"}), 403
+        
+    if product.status != 'active':
+        return jsonify({"success": False, "message": "Bu ürün zaten bir sürece girmiş"}), 400
+
+    # Seçilen teklifi onayla ve süreci başlat
+    product.matched_user_id = bid.user_id
+    product.current_bid = bid.amount
+    product.status = 'pending_bidder_action'
+    create_notification(
+        bid.user_id,
+        "Teklifiniz seçildi",
+        f"{product.title} ilanındaki teklifiniz satıcı tarafından seçildi.",
+        "bid",
+        product.id
+    )
+    
+    db.session.commit()
+    return jsonify({"success": True})
+
+@app.route('/api/seller_respond', methods=['POST'])
+@login_required
+def seller_respond():
+    data = request.json
+    product_id = data.get('product_id')
+    action = data.get('action')
+
+    product = Product.query.get(product_id)
+    if not product or product.owner_id != current_user.id:
+        return jsonify({"success": False, "message": "Yetkisiz işlem"}), 403
+
+    if product.status == 'pending_seller_approval':
+        if action == 'approve':
+            product.status = 'pending_bidder_action'
+        else:
+            rollback_match(product)
+        db.session.commit()
+        return jsonify({"success": True})
+    
+    elif product.status == 'seller_info_confirmation':
+        if action == 'approve':
+            product.status = 'completed'
+            create_notification(
+                product.matched_user_id,
+                "Satış tamamlandı",
+                f"{product.title} ilanında iletişim bilgileri paylaşıldı.",
+                "sale",
+                product.id
+            )
+        else:
+            rollback_match(product)
+        db.session.commit()
+        return jsonify({"success": True})
+
+    return jsonify({"success": False, "message": "Geçersiz durum"})
+
+@app.route('/api/bidder_respond', methods=['POST'])
+@login_required
+def bidder_respond():
+    data = request.json
+    product_id = data.get('product_id')
+    action = data.get('action')
+
+    product = Product.query.get(product_id)
+    if not product or product.matched_user_id != current_user.id:
+        return jsonify({"success": False, "message": "Yetkisiz işlem"}), 403
+
+    if action == 'continue':
+        product.status = 'seller_info_confirmation'
+        create_notification(
+            product.owner_id,
+            "Alıcı devam ediyor",
+            f"{product.title} ilanında alıcı devam etmeyi onayladı.",
+            "sale",
+            product.id
+        )
+        db.session.commit()
+        return jsonify({"success": True})
+    
+    elif action == 'withdraw':
+        current_user.withdraw_count += 1
+        is_banned = False
+        if current_user.withdraw_count >= 3:
+            current_user.ban_until = datetime.now() + timedelta(days=7)
+            current_user.withdraw_count = 0
+            is_banned = True
+        
+        rollback_match(product)
+        create_notification(
+            product.owner_id,
+            "Alıcı vazgeçti",
+            f"{product.title} ilanında seçilen alıcı ihaleden vazgeçti.",
+            "sale",
+            product.id
+        )
+        db.session.commit()
+        return jsonify({"success": True, "banned": is_banned})
+
+    return jsonify({"success": False, "message": "Geçersiz işlem"})
+
+def rollback_match(product):
+    # Mevcut teklifi iptal et (is_active = False)
+    current_bid = Bid.query.filter_by(product_id=product.id, user_id=product.matched_user_id, is_active=True).order_by(Bid.amount.desc()).first()
+    if current_bid:
+        current_bid.is_active = False
+    
+    # Bir sonraki en yüksek aktif teklifi bul
+    next_bid = Bid.query.filter_by(product_id=product.id, is_active=True).order_by(Bid.amount.desc()).first()
+    
+    if next_bid:
+        # Bir önceki teklif verenle süreci baştan başlat
+        product.matched_user_id = next_bid.user_id
+        product.current_bid = next_bid.amount
+        # Durumu tekrar aktif yap ki satıcı tekrar onaylayabilsin veya yeni teklifler gelsin
+        product.status = 'active'
+    else:
+        # Başka teklif kalmadıysa ilanı tekrar aktif (herkese açık) yap
+        product.matched_user_id = None
+        product.current_bid = product.start_price
+        product.status = 'active'
+
+# Diğer Standart Rotalar
+@app.route('/')
+def index():
+    settings = get_site_settings()
+    active_announcement = Announcement.query.filter_by(is_active=True).order_by(Announcement.created_at.desc()).first()
+    return render_template(
+        'index.html',
+        is_current_admin=is_admin_user(),
+        site_settings=settings,
+        maintenance_mode=settings["maintenance_mode"] and not is_admin_user(),
+        active_announcement=active_announcement
+    )
+
+@app.route('/admin')
+@login_required
+def admin_panel():
+    if not is_admin_user():
+        flash("Admin yetkiniz yok!")
+        return redirect(url_for('index'))
+
+    cleanup_expired_products()
+    
+    users = User.query.all()
+    stats = {
+        "total_products": Product.query.count(),
+        "total_bids": Bid.query.count(),
+        "total_users": User.query.count(),
+        "open_reports": Report.query.filter_by(status='open').count(),
+        "active_products": Product.query.filter_by(status='active').count(),
+        "completed_products": Product.query.filter_by(status='completed').count(),
+        "chat_messages": ChatMessage.query.count()
+    }
+    
+    # User nesnelerine JSON serileştirme için gerekli alanları ekleyelim (templates/admin.html için)
+    users_data = []
+    for u in users:
+        risk = calculate_user_risk(u)
+        moderation = UserModeration.query.get(u.id)
+        rating_summary = get_user_rating_summary(u.id)
+        u_dict = {
+            "id": u.id,
+            "name": u.name,
+            "email": u.email,
+            "role": u.role,
+            "is_banned": u.is_banned,
+            "risk": risk,
+            "phone_verified": bool(moderation and moderation.phone_verified),
+            "email_verified": bool(moderation and moderation.email_verified),
+            "chat_banned": bool(moderation and moderation.chat_ban_until and moderation.chat_ban_until > datetime.now()),
+            "rating": rating_summary,
+            "notes": [{
+                "id": note.id,
+                "note": note.note,
+                "created_at": note.created_at.strftime('%Y-%m-%d %H:%M')
+            } for note in AdminNote.query.filter_by(user_id=u.id).order_by(AdminNote.created_at.desc()).limit(5).all()],
+            "products": [{"id": p.id, "title": p.title, "start_price": p.start_price, "current_bid": p.current_bid} for p in u.products],
+            "bids": [{"id": b.id, "amount": b.amount, "product_title": Product.query.get(b.product_id).title if Product.query.get(b.product_id) else "Silinmiş", "timestamp": b.timestamp.strftime('%Y-%m-%d %H:%M')} for b in u.bids]
+        }
+        users_data.append(u_dict)
+
+    products_data = []
+    for product in Product.query.order_by(Product.created_at.desc()).all():
+        moderation = ProductModeration.query.get(product.id)
+        products_data.append({
+            "id": product.id,
+            "title": product.title,
+            "owner_name": product.owner_name,
+            "current_bid": product.current_bid,
+            "status": product.status,
+            "status_label": get_product_status_label(product.status),
+            "end_time": product.end_time.strftime('%Y-%m-%d %H:%M'),
+            "remaining": "Doldu" if product.end_time <= datetime.now() else str(product.end_time - datetime.now()).split('.')[0],
+            "bid_count": len(product.bids),
+            "message_count": len(product.chat_messages),
+            "report_count": Report.query.filter_by(product_id=product.id, status='open').count(),
+            "is_hidden": bool(moderation and moderation.is_hidden),
+            "image_flagged": bool(moderation and moderation.image_flagged),
+            "moderation_reason": moderation.reason if moderation else ""
+        })
+
+    messages_data = []
+    for message in ChatMessage.query.order_by(ChatMessage.timestamp.desc()).limit(100).all():
+        messages_data.append({
+            "id": message.id,
+            "message": message.message,
+            "user_id": message.user_id,
+            "user_name": message.user_name,
+            "is_admin": is_admin_user(message.user),
+            "product_id": message.product_id,
+            "product_title": message.product.title if message.product else "Silinmiş ilan",
+            "timestamp": message.timestamp.strftime('%Y-%m-%d %H:%M'),
+            "report_count": Report.query.filter_by(message_id=message.id, status='open').count()
+        })
+
+    category_stats_map = {}
+    for product in Product.query.all():
+        stat = category_stats_map.setdefault(product.category, {
+            "category": product.category,
+            "product_count": 0,
+            "bid_total": 0,
+            "bid_count": 0
+        })
+        stat["product_count"] += 1
+        stat["bid_total"] += sum(bid.amount for bid in product.bids)
+        stat["bid_count"] += len(product.bids)
+    category_stats = []
+    for stat in category_stats_map.values():
+        stat["average_bid"] = round(stat["bid_total"] / stat["bid_count"]) if stat["bid_count"] else 0
+        category_stats.append(stat)
+    category_stats.sort(key=lambda item: item["product_count"], reverse=True)
+
+    daily_stats = []
+    today = datetime.now().date()
+    for offset in range(6, -1, -1):
+        day = today - timedelta(days=offset)
+        start = datetime.combine(day, datetime.min.time())
+        end = start + timedelta(days=1)
+        daily_stats.append({
+            "label": day.strftime('%d.%m'),
+            "products": Product.query.filter(Product.created_at >= start, Product.created_at < end).count(),
+            "bids": Bid.query.filter(Bid.timestamp >= start, Bid.timestamp < end).count()
+        })
+    max_daily_count = max([1] + [day["products"] for day in daily_stats] + [day["bids"] for day in daily_stats])
+        
+    reports = Report.query.order_by(Report.created_at.desc()).limit(50).all()
+    reports_data = []
+    for report in reports:
+        reporter = User.query.get(report.reporter_id)
+        product = Product.query.get(report.product_id) if report.product_id else None
+        message = ChatMessage.query.get(report.message_id) if report.message_id else None
+        reports_data.append({
+            "id": report.id,
+            "target_type": report.target_type,
+            "reason": report.reason,
+            "status": report.status,
+            "created_at": report.created_at.strftime('%Y-%m-%d %H:%M'),
+            "reporter_name": reporter.name if reporter else "Silinmiş kullanıcı",
+            "reported_user_id": message.user_id if message else (product.owner_id if product else None),
+            "product_id": report.product_id,
+            "product_title": product.title if product else "Silinmiş ilan",
+            "message_id": report.message_id,
+            "message_text": message.message if message else None
+        })
+
+    logs = AdminLog.query.order_by(AdminLog.created_at.desc()).limit(50).all()
+    logs_data = []
+    for log in logs:
+        admin = User.query.get(log.admin_id) if log.admin_id else None
+        logs_data.append({
+            "id": log.id,
+            "admin_name": admin.name if admin else "Sistem",
+            "action": log.action,
+            "target_type": log.target_type,
+            "target_id": log.target_id,
+            "detail": log.detail,
+            "created_at": log.created_at.strftime('%Y-%m-%d %H:%M')
+        })
+
+    announcements = Announcement.query.order_by(Announcement.created_at.desc()).limit(10).all()
+    announcements_data = [{
+        "id": announcement.id,
+        "title": announcement.title,
+        "message": announcement.message,
+        "is_active": announcement.is_active,
+        "created_at": announcement.created_at.strftime('%Y-%m-%d %H:%M')
+    } for announcement in announcements]
+
+    appeals = Appeal.query.order_by(Appeal.created_at.desc()).limit(50).all()
+    appeals_data = []
+    for appeal in appeals:
+        user = User.query.get(appeal.user_id)
+        appeals_data.append({
+            "id": appeal.id,
+            "user_name": user.name if user else "Silinmiş kullanıcı",
+            "message": appeal.message,
+            "status": appeal.status,
+            "admin_response": appeal.admin_response,
+            "created_at": appeal.created_at.strftime('%Y-%m-%d %H:%M')
+        })
+
+    return render_template(
+        'admin.html',
+        users=users_data,
+        stats=stats,
+        reports=reports_data,
+        products=products_data,
+        messages=messages_data,
+        category_stats=category_stats,
+        daily_stats=daily_stats,
+        max_daily_count=max_daily_count,
+        settings=get_site_settings(),
+        announcements=announcements_data,
+        appeals=appeals_data,
+        logs=logs_data,
+        can_manage=is_admin_user()
+    )
+
+@app.route('/api/ban_user/<int:user_id>', methods=['POST'])
+@login_required
+def ban_user(user_id):
+    if not is_admin_user(): return jsonify({"success": False}), 403
+    user = User.query.get(user_id)
+    if user:
+        user.ban_until = datetime.now() + timedelta(days=7)
+        log_admin_action("Kullanıcı banlandı", "user", user.id, user.email)
+        db.session.commit()
+        return jsonify({"success": True})
+    return jsonify({"success": False}), 404
+
+@app.route('/api/unban_user/<int:user_id>', methods=['POST'])
+@login_required
+def unban_user(user_id):
+    if not is_admin_user(): return jsonify({"success": False}), 403
+    user = User.query.get(user_id)
+    if user:
+        user.ban_until = None
+        log_admin_action("Kullanıcı banı kaldırıldı", "user", user.id, user.email)
+        db.session.commit()
+        return jsonify({"success": True})
+    return jsonify({"success": False}), 404
+
+@app.route('/api/delete_user/<int:user_id>', methods=['DELETE'])
+@login_required
+def delete_user(user_id):
+    if not is_admin_user(): return jsonify({"success": False}), 403
+    if user_id == current_user.id:
+        return jsonify({"success": False, "message": "Kendi admin hesabınızı silemezsiniz."}), 400
+    user = User.query.get(user_id)
+    if user:
+        log_admin_action("Kullanıcı silindi", "user", user.id, user.email)
+        db.session.delete(user)
+        db.session.commit()
+        return jsonify({"success": True})
+    return jsonify({"success": False}), 404
+
+@app.route('/api/delete_product/<int:product_id>', methods=['DELETE'])
+@login_required
+def delete_product(product_id):
+    product = Product.query.get(product_id)
+    if not product:
+        return jsonify({"success": False, "message": "İlan bulunamadı."}), 404
+
+    if not is_admin_user() and product.owner_id != current_user.id:
+        return jsonify({"success": False, "message": "Sadece kendi ilanınızı silebilirsiniz."}), 403
+
+    if is_admin_user():
+        log_admin_action("İlan silindi", "product", product.id, product.title)
+    db.session.delete(product)
+    db.session.commit()
+    return jsonify({"success": True})
+
+@app.route('/api/delete_bid/<int:bid_id>', methods=['DELETE'])
+@login_required
+def delete_bid(bid_id):
+    if not is_admin_user(): return jsonify({"success": False}), 403
+    bid = Bid.query.get(bid_id)
+    if bid:
+        log_admin_action("Teklif silindi", "bid", bid.id, f"{bid.user_name} - {bid.amount} TL")
+        db.session.delete(bid)
+        db.session.commit()
+        return jsonify({"success": True})
+    return jsonify({"success": False}), 404
+
+@app.route('/api/delete_message/<int:message_id>', methods=['DELETE'])
+@login_required
+def delete_message(message_id):
+    if not is_admin_user():
+        return jsonify({"success": False}), 403
+    message = ChatMessage.query.get(message_id)
+    if message:
+        log_admin_action("Mesaj silindi", "message", message.id, message.message)
+        db.session.delete(message)
+        db.session.commit()
+        return jsonify({"success": True})
+    return jsonify({"success": False}), 404
+
+@app.route('/api/resolve_report/<int:report_id>', methods=['POST'])
+@login_required
+def resolve_report(report_id):
+    if not is_admin_user():
+        return jsonify({"success": False}), 403
+    report = Report.query.get(report_id)
+    if report:
+        report.status = 'resolved'
+        report.resolved_at = datetime.utcnow()
+        report.resolved_by_id = current_user.id
+        log_admin_action("Rapor kapatıldı", "report", report.id, report.reason)
+        db.session.commit()
+        return jsonify({"success": True})
+    return jsonify({"success": False}), 404
+
+@app.route('/api/bulk_resolve_reports', methods=['POST'])
+@login_required
+def bulk_resolve_reports():
+    if not is_admin_user():
+        return jsonify({"success": False}), 403
+    report_ids = (request.json or {}).get('report_ids', [])
+    resolved_count = 0
+    for report_id in report_ids:
+        report = Report.query.get(report_id)
+        if report and report.status == 'open':
+            report.status = 'resolved'
+            report.resolved_at = datetime.utcnow()
+            report.resolved_by_id = current_user.id
+            resolved_count += 1
+    log_admin_action("Toplu rapor kapatma", "report", None, f"{resolved_count} rapor kapatıldı")
+    db.session.commit()
+    return jsonify({"success": True, "resolved": resolved_count})
+
+@app.route('/api/admin_settings', methods=['POST'])
+@login_required
+def update_admin_settings():
+    if not is_admin_user():
+        return jsonify({"success": False}), 403
+    data = request.json or {}
+    limits = {
+        "min_bid": (1, 1000000),
+        "bid_step": (1, 1000000),
+        "chat_spam_seconds": (1, 120),
+        "default_duration_days": (1, 30),
+        "max_images": (1, 5)
+    }
+    for key, (minimum, maximum) in limits.items():
+        try:
+            value = int(data.get(key))
+        except (TypeError, ValueError):
+            return jsonify({"success": False, "message": f"{key} geçerli değil."}), 400
+        if value < minimum or value > maximum:
+            return jsonify({"success": False, "message": f"{key} {minimum}-{maximum} aralığında olmalıdır."}), 400
+        if key == "default_duration_days" and value not in {1, 3, 7, 14, 30}:
+            return jsonify({"success": False, "message": "Varsayılan ilan süresi 1, 3, 7, 14 veya 30 gün olmalıdır."}), 400
+        update_site_setting(key, value)
+    update_site_setting("maintenance_mode", "1" if data.get("maintenance_mode") else "0")
+    log_admin_action("Site ayarları güncellendi", "settings", None, json.dumps(data, ensure_ascii=False))
+    db.session.commit()
+    return jsonify({"success": True})
+
+@app.route('/api/admin_announcement', methods=['POST'])
+@login_required
+def save_admin_announcement():
+    if not is_admin_user():
+        return jsonify({"success": False}), 403
+    data = request.json or {}
+    title = str(data.get('title', '')).strip()
+    message = str(data.get('message', '')).strip()
+    is_active = bool(data.get('is_active', True))
+    if not title or not message:
+        return jsonify({"success": False, "message": "Duyuru başlığı ve metni zorunludur."}), 400
+    if is_active:
+        Announcement.query.update({Announcement.is_active: False}, synchronize_session=False)
+    announcement = Announcement(
+        title=title[:120],
+        message=message[:500],
+        is_active=is_active,
+        created_by_id=current_user.id
+    )
+    db.session.add(announcement)
+    log_admin_action("Duyuru yayınlandı", "announcement", None, title)
+    db.session.commit()
+    return jsonify({"success": True})
+
+@app.route('/api/toggle_announcement/<int:announcement_id>', methods=['POST'])
+@login_required
+def toggle_announcement(announcement_id):
+    if not is_admin_user():
+        return jsonify({"success": False}), 403
+    announcement = Announcement.query.get(announcement_id)
+    if not announcement:
+        return jsonify({"success": False}), 404
+    if not announcement.is_active:
+        Announcement.query.update({Announcement.is_active: False}, synchronize_session=False)
+    announcement.is_active = not announcement.is_active
+    log_admin_action("Duyuru durumu değişti", "announcement", announcement.id, announcement.title)
+    db.session.commit()
+    return jsonify({"success": True, "is_active": announcement.is_active})
+
+@app.route('/api/admin_note', methods=['POST'])
+@login_required
+def add_admin_note():
+    if not is_admin_user():
+        return jsonify({"success": False}), 403
+    data = request.json or {}
+    note = str(data.get('note', '')).strip()
+    user_id = data.get('user_id')
+    product_id = data.get('product_id')
+    if not note:
+        return jsonify({"success": False, "message": "Not boş olamaz."}), 400
+    admin_note = AdminNote(admin_id=current_user.id, user_id=user_id, product_id=product_id, note=note[:500])
+    db.session.add(admin_note)
+    log_admin_action("Admin notu eklendi", "user" if user_id else "product", user_id or product_id, note)
+    db.session.commit()
+    return jsonify({"success": True})
+
+@app.route('/api/toggle_chat_ban/<int:user_id>', methods=['POST'])
+@login_required
+def toggle_chat_ban(user_id):
+    if not is_admin_user():
+        return jsonify({"success": False}), 403
+    user = User.query.get(user_id)
+    if not user:
+        return jsonify({"success": False}), 404
+    moderation = get_user_moderation(user_id)
+    if moderation.chat_ban_until and moderation.chat_ban_until > datetime.now():
+        moderation.chat_ban_until = None
+        action = "Sohbet banı kaldırıldı"
+    else:
+        moderation.chat_ban_until = datetime.now() + timedelta(days=7)
+        action = "Sohbet banı verildi"
+        create_notification(user_id, "Sohbet kısıtlandı", "Sohbet kullanımınız 7 gün kısıtlandı.", "warning")
+    log_admin_action(action, "user", user_id, user.email)
+    db.session.commit()
+    return jsonify({"success": True})
+
+@app.route('/api/toggle_user_verification/<int:user_id>', methods=['POST'])
+@login_required
+def toggle_user_verification(user_id):
+    if not is_admin_user():
+        return jsonify({"success": False}), 403
+    field = (request.json or {}).get('field')
+    if field not in {'phone_verified', 'email_verified'}:
+        return jsonify({"success": False, "message": "Geçersiz doğrulama alanı."}), 400
+    moderation = get_user_moderation(user_id)
+    setattr(moderation, field, not getattr(moderation, field))
+    log_admin_action("Doğrulama değişti", "user", user_id, field)
+    db.session.commit()
+    return jsonify({"success": True, "value": getattr(moderation, field)})
+
+@app.route('/api/toggle_product_hidden/<int:product_id>', methods=['POST'])
+@login_required
+def toggle_product_hidden(product_id):
+    if not is_admin_user():
+        return jsonify({"success": False}), 403
+    product = Product.query.get(product_id)
+    if not product:
+        return jsonify({"success": False}), 404
+    data = request.json or {}
+    moderation = get_product_moderation(product_id)
+    moderation.is_hidden = not moderation.is_hidden
+    moderation.reason = str(data.get('reason', '')).strip()[:300] or moderation.reason
+    log_admin_action("İlan gizleme durumu değişti", "product", product_id, product.title)
+    db.session.commit()
+    return jsonify({"success": True, "is_hidden": moderation.is_hidden})
+
+@app.route('/api/toggle_product_image_flag/<int:product_id>', methods=['POST'])
+@login_required
+def toggle_product_image_flag(product_id):
+    if not is_admin_user():
+        return jsonify({"success": False}), 403
+    product = Product.query.get(product_id)
+    if not product:
+        return jsonify({"success": False}), 404
+    moderation = get_product_moderation(product_id)
+    moderation.image_flagged = not moderation.image_flagged
+    log_admin_action("Görsel işaretleme değişti", "product", product_id, product.title)
+    db.session.commit()
+    return jsonify({"success": True, "image_flagged": moderation.image_flagged})
+
+@app.route('/api/edit_product/<int:product_id>', methods=['POST'])
+@login_required
+def edit_product(product_id):
+    product = Product.query.get(product_id)
+    if not product:
+        return jsonify({"success": False, "message": "İlan bulunamadı."}), 404
+    if not is_admin_user() and product.owner_id != current_user.id:
+        return jsonify({"success": False, "message": "Bu ilanı düzenleyemezsiniz."}), 403
+    data = request.json or {}
+    title = str(data.get('title', product.title)).strip()
+    description = str(data.get('description', product.description or '')).strip()
+    if not title:
+        return jsonify({"success": False, "message": "Başlık boş olamaz."}), 400
+    product.title = title[:200]
+    product.description = description[:1000]
+    if is_admin_user():
+        log_admin_action("İlan düzenlendi", "product", product.id, product.title)
+    db.session.commit()
+    return jsonify({"success": True})
+
+@app.route('/api/rate_sale', methods=['POST'])
+@login_required
+def rate_sale():
+    data = request.json or {}
+    product = Product.query.get(data.get('product_id'))
+    try:
+        score = int(data.get('score'))
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "message": "Puan geçerli değil."}), 400
+    if not product or product.status != 'completed':
+        return jsonify({"success": False, "message": "Tamamlanmış satış bulunamadı."}), 404
+    if current_user.id == product.owner_id:
+        rated_user_id = product.matched_user_id
+    elif current_user.id == product.matched_user_id:
+        rated_user_id = product.owner_id
+    else:
+        return jsonify({"success": False, "message": "Bu satışı puanlayamazsınız."}), 403
+    if score < 1 or score > 5:
+        return jsonify({"success": False, "message": "Puan 1-5 arası olmalıdır."}), 400
+    existing = Rating.query.filter_by(product_id=product.id, rater_id=current_user.id, rated_user_id=rated_user_id).first()
+    if existing:
+        existing.score = score
+        existing.comment = str(data.get('comment', '')).strip()[:300]
+    else:
+        db.session.add(Rating(product_id=product.id, rater_id=current_user.id, rated_user_id=rated_user_id, score=score, comment=str(data.get('comment', '')).strip()[:300]))
+    db.session.commit()
+    return jsonify({"success": True})
+
+@app.route('/api/appeal', methods=['POST'])
+@login_required
+def create_appeal():
+    data = request.json or {}
+    message = str(data.get('message', '')).strip()
+    if len(message) < 10:
+        return jsonify({"success": False, "message": "İtiraz metni en az 10 karakter olmalıdır."}), 400
+    appeal = Appeal(user_id=current_user.id, report_id=data.get('report_id'), message=message[:500])
+    db.session.add(appeal)
+    db.session.commit()
+    return jsonify({"success": True})
+
+@app.route('/api/resolve_appeal/<int:appeal_id>', methods=['POST'])
+@login_required
+def resolve_appeal(appeal_id):
+    if not is_admin_user():
+        return jsonify({"success": False}), 403
+    appeal = Appeal.query.get(appeal_id)
+    if not appeal:
+        return jsonify({"success": False}), 404
+    data = request.json or {}
+    appeal.status = data.get('status', 'resolved')
+    appeal.admin_response = str(data.get('admin_response', '')).strip()[:500]
+    appeal.resolved_at = datetime.utcnow()
+    create_notification(appeal.user_id, "İtiraz yanıtlandı", appeal.admin_response or "İtirazınız incelendi.", "appeal")
+    log_admin_action("İtiraz yanıtlandı", "appeal", appeal.id, appeal.admin_response)
+    db.session.commit()
+    return jsonify({"success": True})
+
+@app.route('/admin/export/<kind>')
+@login_required
+def export_admin_csv(kind):
+    if not is_admin_user():
+        return redirect(url_for('index'))
+    output = io.StringIO()
+    writer = csv.writer(output)
+    if kind == 'users':
+        writer.writerow(['id', 'name', 'email', 'phone', 'city', 'district', 'role', 'banned'])
+        for user in User.query.order_by(User.id.asc()).all():
+            writer.writerow([user.id, user.name, user.email, user.phone, user.city, user.district, user.role, user.is_banned])
+    elif kind == 'products':
+        writer.writerow(['id', 'title', 'owner', 'status', 'current_bid', 'end_time'])
+        for product in Product.query.order_by(Product.id.asc()).all():
+            writer.writerow([product.id, product.title, product.owner_name, product.status, product.current_bid, product.end_time])
+    elif kind == 'bids':
+        writer.writerow(['id', 'product_id', 'user_name', 'amount', 'timestamp'])
+        for bid in Bid.query.order_by(Bid.id.asc()).all():
+            writer.writerow([bid.id, bid.product_id, bid.user_name, bid.amount, bid.timestamp])
+    else:
+        return jsonify({"success": False, "message": "Geçersiz CSV türü."}), 404
+    log_admin_action("CSV dışa aktarıldı", kind, None, kind)
+    db.session.commit()
+    return Response(
+        output.getvalue(),
+        mimetype='text/csv; charset=utf-8',
+        headers={'Content-Disposition': f'attachment; filename={kind}.csv'}
+    )
+
+@app.route('/api/admin_backup', methods=['POST'])
+@login_required
+def create_admin_backup():
+    if not is_admin_user():
+        return jsonify({"success": False}), 403
+    source = os.path.join(app.instance_path, 'goktug.db')
+    if not os.path.exists(source):
+        return jsonify({"success": False, "message": "Veritabanı bulunamadı."}), 404
+    backup_dir = os.path.join(app.root_path, 'backups')
+    os.makedirs(backup_dir, exist_ok=True)
+    filename = f"goktug-{datetime.now().strftime('%Y%m%d-%H%M%S')}.db"
+    destination = os.path.join(backup_dir, filename)
+    shutil.copy2(source, destination)
+    log_admin_action("Veritabanı yedeği alındı", "backup", None, filename)
+    db.session.commit()
+    return jsonify({"success": True, "filename": filename})
+
+@app.route('/api/register', methods=['POST'])
+def register():
+    data = request.json
+    email = data.get('email')
+    phone = data.get('phone')
+
+    # E-posta format kontrolü
+    if not re.match(r"[^@]+@[^@]+\.[^@]+", email):
+        return jsonify({"success": False, "message": "Geçersiz e-posta formatı"}), 400
+    
+    # Telefon format kontrolü (basit)
+    if not re.match(r"^05[0-9]{9}$", phone):
+        return jsonify({"success": False, "message": "Geçersiz telefon formatı (05xxxxxxxxx)"}), 400
+
+    if User.query.filter_by(email=email).first():
+        return jsonify({"success": False, "message": "Bu e-posta zaten kayıtlı"}), 400
+
+    hashed_password = generate_password_hash(data.get('password'), method='pbkdf2:sha256')
+    new_user = User(
+        email=email, 
+        name=data.get('name'), 
+        password=hashed_password, 
+        phone=phone, 
+        city=data.get('city'),
+        district=data.get('district'),
+        neighborhood=data.get('neighborhood')
+    )
+    db.session.add(new_user)
+    db.session.commit()
+    login_user(new_user)
+    return jsonify({"success": True})
+
+@app.route('/api/login', methods=['POST'])
+def login():
+    data = request.json
+    user = User.query.filter_by(email=data.get('email')).first()
+    remember = data.get('remember', False)
+    if user and check_password_hash(user.password, data.get('password')):
+        if user.ban_until and user.ban_until > datetime.now():
+            return jsonify({"success": False, "message": "Hesabınız banlıdır."}), 403
+        login_user(user, remember=remember)
+        return jsonify({"success": True})
+    return jsonify({"success": False, "message": "Hatalı giriş"}), 401
+
+@app.route('/logout')
+def logout():
+    logout_user()
+    return redirect(url_for('index'))
+
+@app.route('/api/add_product', methods=['POST'])
+@login_required
+def add_product():
+    data = request.json
+    settings = get_site_settings()
+    try:
+        duration_days = int(data.get('durationDays') or data.get('duration') or settings["default_duration_days"])
+    except (TypeError, ValueError):
+        duration_days = settings["default_duration_days"]
+    duration_days = duration_days if duration_days in {1, 3, 7, 14, 30} else settings["default_duration_days"]
+    title = str(data.get('title', '')).strip()
+    imgs = data.get('images', [])
+
+    if not title or title.endswith('|'):
+        return jsonify({"success": False, "message": "Ürün başlığı zorunludur."}), 400
+
+    if not isinstance(imgs, list) or len(imgs) == 0:
+        return jsonify({"success": False, "message": "En az bir fotoğraf eklemelisiniz."}), 400
+    if len(imgs) > settings["max_images"]:
+        return jsonify({"success": False, "message": f"En fazla {settings['max_images']} fotoğraf ekleyebilirsiniz."}), 400
+
+    try:
+        start_price = int(data.get('startPrice'))
+        max_price = int(data.get('maxPrice'))
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "message": "Geçerli bir başlangıç fiyatı giriniz."}), 400
+
+    if data.get('startFromOne') and start_price != 1:
+        return jsonify({"success": False, "message": "1 TL'den Başlat seçeneğinde başlangıç fiyatı sadece 1 TL olabilir."}), 400
+
+    if start_price < 1:
+        return jsonify({"success": False, "message": "Başlangıç fiyatı en az 1 TL olmalıdır."}), 400
+    
+    end_time = datetime.now() + timedelta(days=duration_days)
+    
+    primary_img = imgs[0]
+    all_imgs = json.dumps(imgs)
+
+    new_p = Product(
+        title=title, category=data['category'], brand=data['brand'],
+        max_price=max_price, description=data['desc'], start_price=start_price,
+        current_bid=start_price, 
+        image_url=primary_img,
+        image_urls=all_imgs,
+        end_time=end_time,
+        owner_id=current_user.id, owner_name=current_user.name
+    )
+    db.session.add(new_p)
+    create_notification(
+        current_user.id,
+        "İlan yayınlandı",
+        f"{title} ilanınız {duration_days} gün boyunca yayında kalacak.",
+        "product",
+        None
+    )
+    db.session.commit()
+    return jsonify({"success": True})
+
+if __name__ == '__main__':
+    with app.app_context():
+        db.create_all()
+        ensure_configured_admin()
+    app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)), debug=os.environ.get('FLASK_DEBUG') == '1')
