@@ -1752,3 +1752,10 @@ if __name__ == '__main__':
         db.create_all()
         ensure_configured_admin()
     app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)), debug=os.environ.get('FLASK_DEBUG') == '1')
+    # 🔥 SPA FIX (Not Found problemini çözer)
+
+@app.route('/<path:path>')
+def catch_all(path):
+    if path.startswith('api/'):
+        return jsonify({"success": False, "message": "API bulunamadı"}), 404
+    return render_template("index.html")
