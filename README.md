@@ -1,0 +1,2 @@
+# satiyorum-sattim
+satıyorumsattım
