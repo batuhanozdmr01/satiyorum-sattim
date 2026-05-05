@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="tr">
 <head>
     <meta charset="UTF-8">
@@ -29,7 +29,7 @@
         <div class="max-w-md text-center">
             <i class="fa-solid fa-screwdriver-wrench text-5xl text-orange-300 mb-5"></i>
             <h1 class="text-3xl font-black mb-3">Bakım Modu</h1>
-            <p class="text-sm text-indigo-100">Site geçici olarak bakıma alındı. Adminler panelden bakım modunu kapatabilir.</p>
+            <p class="text-sm text-indigo-100">Site geçici olarak bakıma alındı.</p>
             <a href="/logout" class="inline-block mt-6 bg-white text-indigo-950 px-5 py-3 rounded-xl text-sm font-black">Çıkış Yap</a>
         </div>
     </div>
@@ -93,6 +93,10 @@
                         <button onclick="openProfileModal()" class="bg-white/10 hover:bg-white/20 text-white w-10 h-10 rounded-lg transition" title="Profil">
                             <i class="fa-solid fa-user"></i>
                         </button>
+                        <button onclick="openMessagesModal()" class="relative bg-white/10 hover:bg-white/20 text-white w-10 h-10 rounded-lg transition" title="Sohbetler">
+                            <i class="fa-solid fa-comments"></i>
+                            <span id="message-count" class="hidden absolute -top-1 -right-1 bg-indigo-900 text-white text-[10px] min-w-5 h-5 px-1 rounded-full font-black items-center justify-center"></span>
+                        </button>
                         <div class="hidden md:flex flex-col items-end mr-2">
                             <span class="text-[10px] uppercase font-bold text-orange-200">Hoş geldin</span>
                             <span class="text-xs font-black">{{ current_user.name }}</span>
@@ -121,26 +125,18 @@
         </div>
         {% endif %}
         <div class="container mx-auto px-4 py-8">
-            <div class="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
+            <div class="flex flex-col md:flex-row md:items-center justify-between mb-4 gap-4">
                 <h2 id="current-category-title" class="text-2xl font-black text-gray-800 border-l-4 border-orange-600 pl-4 uppercase tracking-tight">Tüm İlanlar</h2>
-                <div class="flex items-center gap-2 bg-white p-1 rounded-xl shadow-sm border border-gray-100">
+            </div>
+            <div class="bg-white border border-gray-100 rounded-2xl p-4 mb-6 shadow-sm">
+                <div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2">
                     <button onclick="sortProducts('cheap')" class="whitespace-nowrap px-4 py-2 text-xs font-bold hover:bg-orange-50 rounded-lg transition text-gray-600">En Düşük</button>
                     <button onclick="sortProducts('expensive')" class="whitespace-nowrap px-4 py-2 text-xs font-bold hover:bg-orange-50 rounded-lg transition text-gray-600">En Yüksek</button>
                     <button onclick="sortProducts('newest')" class="whitespace-nowrap px-4 py-2 text-xs font-bold hover:bg-orange-50 rounded-lg transition text-gray-600">En Yeni</button>
                     <button onclick="sortProducts('ending')" class="whitespace-nowrap px-4 py-2 text-xs font-bold hover:bg-orange-50 rounded-lg transition text-gray-600">Süresi Azalan</button>
-                </div>
-            </div>
-            <div class="bg-white border border-gray-100 rounded-2xl p-4 mb-6 shadow-sm">
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                    <input type="number" id="filter-min-price" oninput="applyAdvancedFilters()" class="border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-orange-500" placeholder="Min fiyat">
-                    <input type="number" id="filter-max-price" oninput="applyAdvancedFilters()" class="border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-orange-500" placeholder="Max fiyat">
-                    <select id="filter-status" onchange="applyAdvancedFilters()" class="border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-orange-500">
-                        <option value="">Tüm durumlar</option>
-                        <option value="active">Aktif</option>
-                        <option value="completed">Satıldı</option>
-                        <option value="pending">Onay sürecinde</option>
-                    </select>
-                    <input type="text" id="filter-location" oninput="applyAdvancedFilters()" class="border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-orange-500" placeholder="Şehir / ilçe">
+                    <input type="number" id="filter-min-price" oninput="applyAdvancedFilters()" class="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-orange-500" placeholder="Min fiyat">
+                    <input type="number" id="filter-max-price" oninput="applyAdvancedFilters()" class="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-orange-500" placeholder="Max fiyat">
+                    <input type="text" id="filter-location" oninput="applyAdvancedFilters()" class="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-orange-500" placeholder="Şehir / ilçe">
                     <button onclick="clearAdvancedFilters()" class="bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl px-3 py-2 text-sm font-black transition"><i class="fa-solid fa-rotate-left mr-2"></i>Temizle</button>
                 </div>
             </div>
@@ -221,6 +217,17 @@
   style="resize: none; box-sizing: border-box; display: block;"
   maxlength="1000"
   placeholder="Açıklama:Max 1000 karakter"></textarea>
+                <select id="new-condition" required class="w-full border p-3 rounded-lg text-sm outline-none">
+                    <option value="">Ürünün Durumu</option>
+                    <option value="Yeni">Yeni</option>
+                    <option value="Az kullanılmış">Az kullanılmış</option>
+                    <option value="İyi durumda">İyi durumda</option>
+                    <option value="Yıpranmış">Yıpranmış</option>
+                </select>
+                <label class="flex items-center gap-2 bg-gray-50 p-3 rounded-lg border border-gray-100">
+                    <input type="checkbox" id="exchange-open" class="w-5 h-5 accent-orange-600">
+                    <span class="text-sm font-bold text-gray-700">Takasa açık</span>
+                </label>
                 <div class="flex items-center gap-2 bg-orange-50 p-3 rounded-lg">
                     <input type="checkbox" id="start-from-one" onchange="handleOneLiraOption(this)" class="w-5 h-5 accent-orange-600">
                     <span class="text-sm font-bold text-orange-800">1 TL'den Başlat</span>
@@ -259,6 +266,59 @@
                 <button onclick="toggleModal('modal-profile')" class="text-gray-400 hover:text-orange-600"><i class="fa-solid fa-xmark text-2xl"></i></button>
             </div>
             <div id="profile-content" class="p-6 overflow-y-auto custom-scrollbar"></div>
+        </div>
+    </div>
+
+    <div id="modal-messages" class="fixed inset-0 bg-black/60 hidden flex items-center justify-center z-[105] p-4 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl w-full max-w-4xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div class="p-6 border-b flex items-center justify-between">
+                <h2 class="text-2xl font-black text-orange-600">Sohbetler</h2>
+                <button onclick="toggleModal('modal-messages')" class="text-gray-400 hover:text-orange-600"><i class="fa-solid fa-xmark text-2xl"></i></button>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 min-h-[520px]">
+                <div id="private-conversation-list" class="bg-gray-50 border-r border-gray-100 p-3 max-h-[520px] overflow-y-auto custom-scrollbar">
+                    <p class="text-xs text-gray-400 italic text-center py-8">Sohbetler yükleniyor...</p>
+                </div>
+                <div class="md:col-span-2 flex flex-col min-h-[520px]">
+                    <div id="private-chat-header" class="p-4 border-b border-gray-100 text-sm font-black text-gray-600">Bir sohbet seçin</div>
+                    <div id="private-chat-messages" class="flex-1 p-4 space-y-2 overflow-y-auto custom-scrollbar">
+                        <p class="text-xs text-gray-400 italic text-center py-16">Özel mesajlar burada görünür.</p>
+                    </div>
+                    <div class="p-4 border-t border-gray-100">
+                        <div class="flex gap-2">
+                            <input id="private-chat-input" type="text" maxlength="500" onkeydown="handlePrivateMessageKey(event)" class="flex-1 border border-gray-200 rounded-xl px-3 py-3 text-sm outline-none focus:border-orange-500" placeholder="Mesaj yaz...">
+                            <button onclick="sendPrivateMessage()" class="bg-orange-600 text-white px-5 py-3 rounded-xl text-xs font-black">Gönder</button>
+                        </div>
+                        <p id="private-chat-error" class="hidden text-[11px] text-red-600 font-bold mt-2"></p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-user-actions" class="fixed inset-0 bg-black/60 hidden flex items-center justify-center z-[106] p-4 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl w-full max-w-3xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div class="p-6 border-b flex items-center justify-between">
+                <div>
+                    <p class="text-[10px] font-black text-gray-400 uppercase">Kullanıcı</p>
+                    <h2 id="user-action-name" class="text-xl font-black text-gray-800"></h2>
+                </div>
+                <button onclick="toggleModal('modal-user-actions')" class="text-gray-400 hover:text-orange-600"><i class="fa-solid fa-xmark text-2xl"></i></button>
+            </div>
+            <div class="p-6 overflow-y-auto custom-scrollbar">
+                <div id="user-profile-content">
+                    <p class="text-center text-sm text-gray-400 py-10">Profil yükleniyor...</p>
+                </div>
+                <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button onclick="startUserActionChat()" class="w-full bg-orange-600 hover:bg-orange-700 text-white py-3 rounded-xl text-sm font-black"><i class="fa-solid fa-message mr-2"></i>Sohbet Et</button>
+                    <button onclick="toggleUserReportBox()" class="w-full bg-red-50 hover:bg-red-100 text-red-600 py-3 rounded-xl text-sm font-black"><i class="fa-solid fa-flag mr-2"></i>Şikayet Et</button>
+                </div>
+                <div id="user-report-box" class="hidden bg-red-50 border border-red-100 rounded-2xl p-3">
+                    <textarea id="user-report-text" class="w-full border border-red-100 rounded-xl p-3 text-sm h-24 outline-none" placeholder="Şikayet nedeni"></textarea>
+                    <p id="user-report-error" class="hidden text-[11px] text-red-600 font-bold mt-2"></p>
+                    <button onclick="submitUserReport()" class="mt-2 w-full bg-red-600 text-white py-2 rounded-xl text-xs font-black">Şikayeti Gönder</button>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -484,9 +544,26 @@
         let currentViewMode = { type: 'all' };
         let currentSortType = null;
         let activeDetailId = null;
+        let activePrivateRecipientId = null;
+        let activeUserActionId = null;
+        let activeUserActionName = '';
         let activeDetailImageIndex = 0;
         let detailTouchStartX = 0;
-        let advancedFilters = { minPrice: null, maxPrice: null, status: '', location: '' };
+        let advancedFilters = { minPrice: null, maxPrice: null, location: '' };
+        let productChatPolling = false;
+        let privateChatPolling = false;
+        let lastProductChatSignature = '';
+        let lastPrivateChatSignature = '';
+        const searchAliases = {
+            telefon: ['telefon', 'cep telefonu', 'akilli telefon', 'akıllı telefon', 'smartphone', 'phone', 'mobile'],
+            bilgisayar: ['bilgisayar', 'laptop', 'notebook', 'masaustu', 'masaüstü', 'pc'],
+            elektronik: ['elektronik', 'teknoloji', 'cihaz'],
+            moda: ['moda', 'giyim', 'kiyafet', 'elbise'],
+            ev: ['ev', 'mobilya', 'dekorasyon'],
+            arac: ['arac', 'araç', 'otomobil', 'oto', 'vasita', 'vasıta'],
+            kitap: ['kitap', 'dergi'],
+            spor: ['spor', 'fitness']
+        };
 
         window.onload = async () => {
             initSidebar();
@@ -496,9 +573,10 @@
             await fetchProducts();
             if (appState.isAuthenticated) {
                 await loadNotifications();
-                setInterval(loadNotifications, 15000);
+                setInterval(loadNotifications, 5000);
             }
             setInterval(() => refreshProducts(true), 10000);
+            setInterval(pollActiveChats, 2500);
         };
 
         async function fetchProducts(preserveView = false) {
@@ -520,10 +598,25 @@
             }
         }
 
+        async function pollActiveChats() {
+            if (!appState.isAuthenticated) return;
+            const detailPageVisible = !document.getElementById('detail-page').classList.contains('hidden');
+            if (activeDetailId && detailPageVisible && document.getElementById('product-chat-messages')) {
+                await loadProductMessages(activeDetailId, { silent: true });
+            }
+            const messagesVisible = !document.getElementById('modal-messages')?.classList.contains('hidden');
+            if (messagesVisible) {
+                await refreshPrivateConversations({ preserveOpenMenu: true });
+                if (activePrivateRecipientId && document.getElementById('private-chat-messages')) {
+                    await loadPrivateChat(activePrivateRecipientId, { silent: true });
+                }
+            }
+        }
+
         function renderCurrentView() {
             let visibleProducts = [...productsData];
             if (currentViewMode.type === 'search') {
-                visibleProducts = visibleProducts.filter(p => p.title.toLowerCase().includes(currentViewMode.value));
+                visibleProducts = visibleProducts.filter(p => productMatchesSearch(p, currentViewMode.value));
             } else if (currentViewMode.type === 'category') {
                 visibleProducts = visibleProducts.filter(p => p.category === currentViewMode.value);
             } else if (currentViewMode.type === 'brand') {
@@ -534,6 +627,12 @@
                 visibleProducts = visibleProducts.filter(p => (p.participants || []).some(x => x.user_id === currentUserId));
             } else if (currentViewMode.type === 'favorites') {
                 visibleProducts = visibleProducts.filter(p => p.isFavorite);
+            } else if (currentViewMode.type === 'ending_soon') {
+                visibleProducts = visibleProducts.filter(p => p.status === 'active').sort((a,b)=>a.endTime-b.endTime).slice(0, 20);
+            } else if (currentViewMode.type === 'most_bid') {
+                visibleProducts = visibleProducts.filter(p => p.status === 'active').sort((a,b)=>(b.bidCount || 0)-(a.bidCount || 0)).slice(0, 20);
+            } else if (currentViewMode.type === 'new_arrivals') {
+                visibleProducts = visibleProducts.sort((a,b)=>b.createdAt-a.createdAt).slice(0, 20);
             }
 
             visibleProducts = visibleProducts.filter(productMatchesAdvancedFilters);
@@ -551,11 +650,56 @@
             return String(value || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
         }
 
+        function escapeJs(value) {
+            return String(value || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, ' ');
+        }
+
+        function normalizeSearchText(value) {
+            return String(value || '')
+                .toLocaleLowerCase('tr-TR')
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .replace(/[ıİ]/g, 'i')
+                .replace(/[^a-z0-9]+/g, ' ')
+                .trim();
+        }
+
+        function getSearchTermGroups(query) {
+            const normalizedQuery = normalizeSearchText(query);
+            const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
+            return tokens.map(token => {
+                const matchedAliases = Object.entries(searchAliases).find(([key, aliases]) => {
+                    const normalizedAliases = aliases.map(normalizeSearchText);
+                    return token === key || normalizedAliases.some(alias => alias.split(/\s+/).includes(token));
+                });
+                if (!matchedAliases) return [token];
+                return [...new Set(matchedAliases[1].map(normalizeSearchText).filter(Boolean))];
+            });
+        }
+
+        function getProductSearchText(product) {
+            return normalizeSearchText([
+                product.title,
+                product.desc,
+                product.condition,
+                product.exchangeOpen ? 'takasa açık takas' : '',
+                product.category,
+                product.brand,
+                product.location,
+                product.owner_name
+            ].filter(Boolean).join(' '));
+        }
+
+        function productMatchesSearch(product, query) {
+            const termGroups = getSearchTermGroups(query);
+            if (!termGroups.length) return true;
+            const haystack = getProductSearchText(product);
+            return termGroups.every(group => group.some(term => haystack.includes(term)));
+        }
+
         function productMatchesAdvancedFilters(p) {
             if (advancedFilters.minPrice !== null && p.currentBid < advancedFilters.minPrice) return false;
             if (advancedFilters.maxPrice !== null && p.currentBid > advancedFilters.maxPrice) return false;
-            if (advancedFilters.status === 'pending' && !String(p.status).startsWith('pending') && p.status !== 'seller_info_confirmation') return false;
-            if (advancedFilters.status && advancedFilters.status !== 'pending' && p.status !== advancedFilters.status) return false;
             if (advancedFilters.location && !String(p.location || '').toLowerCase().includes(advancedFilters.location)) return false;
             return true;
         }
@@ -566,7 +710,6 @@
             advancedFilters = {
                 minPrice: minValue === '' ? null : Number(minValue),
                 maxPrice: maxValue === '' ? null : Number(maxValue),
-                status: document.getElementById('filter-status').value,
                 location: document.getElementById('filter-location').value.trim().toLowerCase()
             };
             renderCurrentView();
@@ -574,7 +717,6 @@
 
         function clearAdvancedFilters() {
             ['filter-min-price', 'filter-max-price', 'filter-location'].forEach(id => document.getElementById(id).value = '');
-            document.getElementById('filter-status').value = '';
             applyAdvancedFilters();
         }
 
@@ -646,7 +788,11 @@
             });
             const result = await response.json();
             if(result.success) {
-                window.location.reload();
+                if (result.redirect) {
+                    window.location.assign(result.redirect);
+                } else {
+                    window.location.reload();
+                }
             } else {
                 loginError.textContent = response.status === 403 ? result.message : "E-posta veya şifre hatalı.";
                 loginError.classList.remove('hidden');
@@ -691,7 +837,7 @@
                 body: JSON.stringify(data)
             });
             const result = await response.json();
-            if(result.success) window.location.reload(); else showScreenNotice(result.message, "error");
+            if (result.success) window.location.reload(); else showScreenNotice(result.message, "error");
         }
 
         function renderList(products) {
@@ -709,14 +855,18 @@
     ${getRemainingTime(p.endTime)}
 </span>
                         </div>
+                        ${p.exchangeOpen ? '<div class="absolute top-10 left-2 z-10 bg-white/90 text-orange-700 px-2 py-1 rounded-lg text-[9px] font-black lowercase shadow-sm">Takasa açık</div>' : ''}
                         <img src="${p.img}" class="w-full h-40 object-cover group-hover:scale-105 transition">
                         <div class="p-4">
                             <h3 class="font-bold text-sm truncate text-gray-700">${p.title}</h3>
                             <div class="flex items-center justify-between mt-2 text-[10px] font-bold text-gray-400">
                                 <span><i class="fa-solid fa-location-dot mr-1"></i>${escapeHtml(p.location || 'Konum yok')}</span>
+                                <span><i class="fa-solid fa-eye mr-1"></i>${p.viewCount || 0}</span>
+                                <span><i class="fa-solid fa-heart mr-1"></i>${p.favoriteCount || 0}</span>
                                 <span><i class="fa-solid fa-comment mr-1"></i>${p.messageCount || 0}</span>
                             </div>
                             <div class="text-right border-t pt-2 mt-2">
+                                ${p.condition ? `<p class="text-[10px] text-gray-400 font-black uppercase">${escapeHtml(p.condition)}</p>` : ''}
                                 <p class="text-[10px] text-gray-400 font-bold">Başlangıç: ${p.startPrice.toLocaleString()} ₺</p>
                                 <p class="text-[10px] text-orange-600 font-black uppercase">Son Teklif</p>
                                 <p class="text-lg font-black text-orange-600 leading-none">${p.currentBid.toLocaleString()} ₺</p>
@@ -731,8 +881,10 @@
         async function showDetails(id) {
             const sameDetail = activeDetailId === id;
             activeDetailId = id;
+            if (!sameDetail) lastProductChatSignature = '';
             const p = productsData.find(x => x.id === id);
             if (!p) return showMainPage();
+            trackProductView(id);
             const detailImages = (p.imgs && p.imgs.length ? p.imgs : [p.img]).filter(Boolean);
             if (!sameDetail || activeDetailImageIndex >= detailImages.length) activeDetailImageIndex = 0;
             const content = document.getElementById('detail-content');
@@ -783,6 +935,16 @@
                 actionArea = `<div class="bg-green-50 p-4 rounded-xl border border-green-200 text-xs font-bold text-green-700 space-y-1"><p class="text-sm font-black uppercase mb-1">Eşleşme Tamamlandı!</p><p>Tel: ${p.seller_info.phone}</p><p>E-Posta: ${p.seller_info.email}</p><p>Konum: ${p.seller_info.location}</p></div>`;
             } else { actionArea = `<p class="text-center italic text-gray-400">Durum: ${p.status.replace(/_/g, ' ')}</p>`; }
 
+            if (p.status === 'active' && appState.isAuthenticated && currentUserId !== p.owner_id) {
+                actionArea += `<div class="bg-indigo-50 border border-indigo-100 rounded-xl p-3 mb-3">
+                    <p class="text-[10px] font-black text-indigo-900 uppercase mb-2">Otomatik teklif ${p.myProxyMax ? `(aktif: ${p.myProxyMax.toLocaleString()} TL)` : ''}</p>
+                    <div class="flex gap-2">
+                        <input type="number" id="proxy-bid-input-${p.id}" min="${p.currentBid + siteSettings.bid_step}" class="flex-1 border border-indigo-100 rounded-lg px-3 py-2 text-xs font-bold" placeholder="Maksimum teklif">
+                        <button onclick="setProxyBid(${p.id})" class="bg-indigo-900 text-white px-3 py-2 rounded-lg text-[10px] font-black">Kaydet</button>
+                    </div>
+                </div>`;
+            }
+
             if (currentUserId === p.owner_id) {
                 actionArea += `<div class="mt-3">
                     <button onclick="toggleEditProductBox(${p.id})" class="w-full mb-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-100 py-3 rounded-xl font-black text-sm transition"><i class="fa-solid fa-pen mr-2"></i>İlanı Düzenle</button>
@@ -802,6 +964,15 @@
                 </div>`;
             }
             if (p.status === 'completed' && p.seller_info && (currentUserId === p.owner_id || currentUserId === p.matched_user_id)) {
+                const saleProgress = p.sale_progress || {};
+                actionArea += `<div class="mt-3 bg-green-50 border border-green-100 rounded-xl p-3">
+                    <p class="text-xs font-black text-green-800 mb-2">Teslimat takibi</p>
+                    ${[
+                        ['contact_made', 'Iletisim kuruldu'],
+                        ['delivered', 'Teslim edildi'],
+                        ['paid', 'Odeme alindi']
+                    ].map(([field, label]) => `<label class="flex items-center gap-2 text-xs font-bold text-green-800 py-1"><input type="checkbox" ${saleProgress[field] ? 'checked' : ''} onchange="updateSaleProgress(${p.id}, '${field}', this.checked)" class="accent-green-700">${label}</label>`).join('')}
+                </div>`;
                 actionArea += `<div class="mt-3 bg-yellow-50 border border-yellow-100 rounded-xl p-3">
                     <p class="text-xs font-black text-yellow-800 mb-2">Satış sonrası puanlama</p>
                     <div class="flex gap-2">
@@ -834,14 +1005,17 @@
                     <div>
                         <div class="flex justify-between items-center mb-2">
                             <span class="bg-orange-100 text-orange-700 px-3 py-1 rounded-full text-[10px] font-bold uppercase">${p.brand}</span>
-                            <span class="text-gray-400 text-xs font-bold">Satıcı: ${p.owner_name} ${p.owner_verified ? '<span class="ml-1 bg-green-100 text-green-700 px-2 py-0.5 rounded-full text-[9px] font-black">DOĞRULU</span>' : ''} ${p.owner_rating && p.owner_rating.count ? `<span class="ml-1 text-orange-500"><i class="fa-solid fa-star"></i> ${p.owner_rating.average}</span>` : ''}</span>
+                            <button onclick="openUserActions(${p.owner_id}, '${escapeJs(p.owner_name)}')" class="text-gray-400 hover:text-orange-600 text-xs font-bold transition text-left">Satıcı: ${escapeHtml(p.owner_name)} ${p.owner_verified ? '<span class="ml-1 bg-green-100 text-green-700 px-2 py-0.5 rounded-full text-[9px] font-black">DOĞRULU</span>' : ''} ${p.owner_rating && p.owner_rating.count ? `<span class="ml-1 text-orange-500"><i class="fa-solid fa-star"></i> ${p.owner_rating.average}</span>` : ''}</button>
                         </div>
                         <div class="flex flex-wrap items-center gap-2 mb-3">
                             <span class="${p.status === 'active' ? 'bg-green-100 text-green-700' : 'bg-orange-100 text-orange-700'} px-3 py-1 rounded-full text-[10px] font-black uppercase">${p.statusLabel || p.status}</span>
+                            ${p.condition ? `<span class="bg-indigo-50 text-indigo-700 px-3 py-1 rounded-full text-[10px] font-black">${escapeHtml(p.condition)}</span>` : ''}
+                            ${p.exchangeOpen ? '<span class="bg-orange-50 text-orange-700 border border-orange-100 px-3 py-1 rounded-full text-[10px] font-black lowercase">Takasa açık</span>' : ''}
                             <span class="bg-gray-100 text-gray-500 px-3 py-1 rounded-full text-[10px] font-black"><i class="fa-solid fa-location-dot mr-1"></i>${escapeHtml(p.location || 'Konum yok')}</span>
                             ${appState.isAuthenticated ? `<button onclick="toggleFavorite(event, ${p.id})" class="${p.isFavorite ? 'bg-red-500 text-white' : 'bg-gray-100 text-gray-600'} px-3 py-1 rounded-full text-[10px] font-black hover:bg-red-500 hover:text-white transition"><i class="fa-solid fa-heart mr-1"></i>${p.isFavorite ? 'Favoride' : 'Favori'}</button>` : ''}
                             ${appState.isAuthenticated && currentUserId !== p.owner_id ? `<button onclick="toggleReportBox('product-report-${p.id}')" class="bg-gray-100 text-gray-600 px-3 py-1 rounded-full text-[10px] font-black hover:bg-red-50 hover:text-red-600 transition"><i class="fa-solid fa-flag mr-1"></i>Raporla</button>` : ''}
                         </div>
+                        ${p.owner_badges && p.owner_badges.length ? `<div class="flex flex-wrap gap-1 mb-3">${p.owner_badges.map(badge => `<span class="bg-indigo-50 text-indigo-700 border border-indigo-100 px-2 py-1 rounded-full text-[9px] font-black"><i class="fa-solid fa-shield-halved mr-1"></i>${escapeHtml(badge.label)}</span>`).join('')}</div>` : ''}
                         <div id="product-report-${p.id}" class="hidden bg-red-50 border border-red-100 rounded-xl p-3 mb-3">
                             <textarea id="product-report-text-${p.id}" class="w-full border border-red-100 rounded-lg p-2 text-xs outline-none" rows="2" placeholder="Rapor nedeni"></textarea>
                             <p id="product-report-error-${p.id}" class="hidden text-[10px] text-red-600 font-bold mt-1"></p>
@@ -856,6 +1030,11 @@
                             </div>
                             <p class="text-[10px] text-orange-600 font-black uppercase">Son Teklif</p>
                             <p class="text-2xl font-black text-orange-600">${p.currentBid.toLocaleString()} ₺</p>
+                            <div class="grid grid-cols-3 gap-2 mt-3 text-center">
+                                <div class="bg-white rounded-lg p-2"><p class="text-sm font-black text-gray-700">${p.viewCount || 0}</p><p class="text-[9px] font-black text-gray-400">Goruntulenme</p></div>
+                                <div class="bg-white rounded-lg p-2"><p class="text-sm font-black text-gray-700">${p.favoriteCount || 0}</p><p class="text-[9px] font-black text-gray-400">Favori</p></div>
+                                <div class="bg-white rounded-lg p-2"><p class="text-sm font-black text-gray-700">${p.bidCount || 0}</p><p class="text-[9px] font-black text-gray-400">Teklif</p></div>
+                            </div>
                             ${renderParticipants(p, false)}
                         </div>
                     </div>
@@ -928,22 +1107,26 @@
             }
         }
 
-        function renderChatMessages(messages) {
+        function renderChatMessages(messages, options = {}) {
             const container = document.getElementById('product-chat-messages');
             if (!container) return;
 
             if (!messages.length) {
+                lastProductChatSignature = '';
                 container.innerHTML = '<p class="text-center text-xs text-gray-400 italic py-6">Bu ilanda henüz mesaj yok.</p>';
                 return;
             }
 
+            const signature = messages.map(message => `${message.id}:${message.timestamp}`).join('|');
+            if (options.silent && signature === lastProductChatSignature) return;
+            const shouldStickToBottom = container.scrollTop + container.clientHeight >= container.scrollHeight - 40;
             container.innerHTML = messages.map(message => {
                 const mine = message.user_id === currentUserId;
                 const adminBadge = message.is_admin ? '<span class="ml-auto bg-red-600 text-white text-[9px] font-black px-2 py-0.5 rounded-full tracking-wide">ADMIN</span>' : '';
                 return `<div class="flex ${mine ? 'justify-end' : 'justify-start'}">
                     <div class="${message.is_admin ? 'relative border-2 border-red-200 ' : ''}${mine ? 'bg-orange-600 text-white' : 'bg-gray-100 text-gray-700'} max-w-[82%] rounded-2xl px-4 py-3">
                         <div class="flex items-center gap-2 mb-1">
-                            <span class="text-[10px] font-black ${mine ? 'text-orange-100' : 'text-gray-500'}">${escapeHtml(message.user_name)}</span>
+                            ${mine ? `<span class="text-[10px] font-black text-orange-100">${escapeHtml(message.user_name)}</span>` : `<button onclick="openUserActions(${message.user_id}, '${escapeJs(message.user_name)}')" class="text-[10px] font-black text-gray-500 hover:text-orange-600 transition">${escapeHtml(message.user_name)}</button>`}
                             <span class="text-[10px] ${mine ? 'text-orange-100' : 'text-gray-400'}">${message.timestamp}</span>
                             ${adminBadge}
                             ${!mine ? `<button onclick="toggleMessageReport(${message.id})" class="text-[10px] ${mine ? 'text-orange-100' : 'text-gray-400'} hover:text-red-500"><i class="fa-solid fa-flag"></i></button>` : ''}
@@ -953,20 +1136,28 @@
                     </div>
                 </div>`;
             }).join('');
-            container.scrollTop = container.scrollHeight;
+            lastProductChatSignature = signature;
+            if (!options.silent || shouldStickToBottom) {
+                container.scrollTop = container.scrollHeight;
+            }
         }
 
-        async function loadProductMessages(productId) {
+        async function loadProductMessages(productId, options = {}) {
             const container = document.getElementById('product-chat-messages');
-            if (!container || !appState.isAuthenticated) return;
+            if (!container || !appState.isAuthenticated || productChatPolling) return;
 
-            const response = await fetch(`/api/product_messages/${productId}`);
-            if (!response.ok) {
-                container.innerHTML = '<p class="text-center text-xs text-red-500 font-bold py-6">Sohbet yüklenemedi.</p>';
-                return;
+            productChatPolling = true;
+            try {
+                const response = await fetch(`/api/product_messages/${productId}`);
+                if (!response.ok) {
+                    if (!options.silent) container.innerHTML = '<p class="text-center text-xs text-red-500 font-bold py-6">Sohbet yüklenemedi.</p>';
+                    return;
+                }
+
+                renderChatMessages(await response.json(), options);
+            } finally {
+                productChatPolling = false;
             }
-
-            renderChatMessages(await response.json());
         }
 
         function showChatError(message) {
@@ -1066,6 +1257,84 @@
             if(res.success) { await fetchProducts(); showDetails(id); showScreenNotice("Teklif verildi"); } else showBidError(res.message);
         }
 
+        async function setProxyBid(productId) {
+            const input = document.getElementById(`proxy-bid-input-${productId}`);
+            const maxAmount = parseInt(input?.value || '');
+            if (!maxAmount) {
+                showScreenNotice("Maksimum teklif giriniz", "error");
+                return;
+            }
+            const response = await fetch('/api/proxy_bid', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ product_id: productId, max_amount: maxAmount })
+            });
+            const result = await response.json();
+            if (result.success) {
+                await fetchProducts(true);
+                await showDetails(productId);
+                showScreenNotice("Otomatik teklif kaydedildi");
+            } else {
+                showScreenNotice(result.message || "Otomatik teklif kaydedilemedi", "error");
+            }
+        }
+
+        async function trackProductView(productId) {
+            try {
+                const response = await fetch(`/api/product_view/${productId}`, { method: 'POST' });
+                const result = await response.json();
+                const product = productsData.find(p => p.id === productId);
+                if (product && result.viewCount !== undefined) product.viewCount = result.viewCount;
+            } catch (err) {}
+        }
+
+        async function updateSaleProgress(productId, field, value) {
+            const response = await fetch(`/api/sale_progress/${productId}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ [field]: value })
+            });
+            const result = await response.json();
+            if (result.success) {
+                const product = productsData.find(p => p.id === productId);
+                if (product) product.sale_progress = result.sale_progress;
+                showScreenNotice("Satis takibi guncellendi");
+            } else {
+                showScreenNotice(result.message || "Satis takibi guncellenemedi", "error");
+            }
+        }
+
+        async function saveCurrentSearch() {
+            const query = document.getElementById('search-input').value.trim();
+            const payload = {
+                name: query || document.getElementById('current-category-title').innerText || 'Kayitli arama',
+                query,
+                category: currentViewMode.type === 'category' ? currentViewMode.value : '',
+                brand: currentViewMode.type === 'brand' ? currentViewMode.value : '',
+                min_price: advancedFilters.minPrice,
+                max_price: advancedFilters.maxPrice,
+                location: advancedFilters.location
+            };
+            const response = await fetch('/api/saved_searches', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const result = await response.json();
+            showScreenNotice(result.success ? "Arama kaydedildi" : "Arama kaydedilemedi", result.success ? "success" : "error");
+        }
+
+        async function deleteSavedSearch(searchId) {
+            const response = await fetch(`/api/saved_searches/${searchId}`, { method: 'DELETE' });
+            const result = await response.json();
+            if (result.success) {
+                toggleModal('modal-profile');
+                await openProfileModal();
+                showScreenNotice("Kayitli arama silindi");
+            }
+            else showScreenNotice("Kayitli arama silinemedi", "error");
+        }
+
         async function toggleFavorite(event, productId) {
             if (event) event.stopPropagation();
             if (!appState.isAuthenticated) {
@@ -1097,6 +1366,7 @@
 
         async function loadNotifications() {
             const countEl = document.getElementById('notification-count');
+            const messageCountEl = document.getElementById('message-count');
             const listEl = document.getElementById('notification-list');
             if (!countEl || !listEl) return;
 
@@ -1106,9 +1376,10 @@
             countEl.textContent = data.unreadCount;
             countEl.classList.toggle('hidden', data.unreadCount === 0);
             countEl.classList.toggle('flex', data.unreadCount > 0);
+            updateMessageBadge(data.messageUnreadCount || 0);
 
             listEl.innerHTML = data.items.length ? data.items.map(item => `
-                <button onclick="openNotificationProduct(${item.product_id || 'null'})" class="w-full text-left p-4 border-b border-gray-50 hover:bg-orange-50 transition ${item.is_read ? 'opacity-70' : ''}">
+                <button onclick="${item.type === 'private_message' ? 'openMessagesFromNotification()' : `openNotificationProduct(${item.product_id || 'null'})`}" class="w-full text-left p-4 border-b border-gray-50 hover:bg-orange-50 transition ${item.is_read ? 'opacity-70' : ''}">
                     <div class="flex items-start gap-3">
                         <span class="mt-1 ${item.is_read ? 'bg-gray-200 text-gray-500' : 'bg-orange-100 text-orange-600'} w-8 h-8 rounded-full flex items-center justify-center"><i class="fa-solid ${item.type === 'chat' ? 'fa-comment' : item.type === 'bid' ? 'fa-gavel' : 'fa-bell'} text-xs"></i></span>
                         <span class="flex-1">
@@ -1119,6 +1390,14 @@
                     </div>
                 </button>
             `).join('') : '<p class="p-6 text-center text-xs text-gray-400 italic">Bildirim yok.</p>';
+        }
+
+        function updateMessageBadge(count) {
+            const messageCountEl = document.getElementById('message-count');
+            if (!messageCountEl) return;
+            messageCountEl.textContent = count;
+            messageCountEl.classList.toggle('hidden', count === 0);
+            messageCountEl.classList.toggle('flex', count > 0);
         }
 
         function toggleNotifications() {
@@ -1136,6 +1415,362 @@
             if (productId) showDetails(productId);
         }
 
+        async function openMessagesFromNotification() {
+            document.getElementById('notification-panel')?.classList.add('hidden');
+            await markNotificationsRead();
+            await openMessagesModal();
+        }
+
+        function renderPrivateConversationList(conversations) {
+            return conversations.length ? conversations.map(conversation => `
+                <div class="relative rounded-xl transition ${conversation.unread_count ? 'bg-orange-50 border border-orange-100' : 'hover:bg-white'}">
+                    <button onclick="loadPrivateChat(${conversation.user_id})" class="w-full text-left p-3 pr-12 rounded-xl">
+                        <span class="flex items-center justify-between gap-2">
+                            <span class="text-xs font-black text-gray-800">${escapeHtml(conversation.user_name)}</span>
+                            ${conversation.unread_count ? `<span class="bg-orange-600 text-white text-[9px] font-black px-2 py-0.5 rounded-full">${conversation.unread_count}</span>` : ''}
+                        </span>
+                        <span class="block text-[11px] text-gray-500 truncate mt-1">${escapeHtml(conversation.last_message)}</span>
+                        <span class="block text-[9px] text-gray-400 mt-1">${escapeHtml(conversation.last_at)}</span>
+                    </button>
+                    <button onclick="togglePrivateConversationMenu(event, ${conversation.user_id})" class="absolute right-2 top-2 h-8 w-8 rounded-full text-gray-400 hover:bg-white hover:text-orange-600 transition" title="Sohbet seçenekleri" aria-label="Sohbet seçenekleri">
+                        <i class="fa-solid fa-ellipsis-vertical"></i>
+                    </button>
+                    <div id="private-menu-${conversation.user_id}" class="private-conversation-menu hidden absolute right-2 top-10 z-20 w-44 overflow-hidden rounded-xl border border-gray-100 bg-white shadow-xl">
+                        <div id="private-menu-actions-${conversation.user_id}">
+                            <button onclick="showPrivateConversationDeletePrompt(event, ${conversation.user_id})" class="w-full px-3 py-2 text-left text-[11px] font-black text-gray-600 hover:bg-red-50 hover:text-red-600 transition">
+                                <i class="fa-solid fa-trash-can w-4"></i> Sohbeti Sil
+                            </button>
+                            <button onclick="reportPrivateConversation(event, ${conversation.user_id}, '${escapeJs(conversation.user_name)}')" class="w-full px-3 py-2 text-left text-[11px] font-black text-gray-600 hover:bg-orange-50 hover:text-orange-600 transition">
+                                <i class="fa-solid fa-flag w-4"></i> Şikayet Et
+                            </button>
+                        </div>
+                        <div id="private-menu-confirm-${conversation.user_id}" class="hidden p-3">
+                            <p class="text-[11px] font-black text-gray-700">Silmek istiyor musunuz?</p>
+                            <div class="mt-2 flex gap-2">
+                                <button onclick="deletePrivateConversation(event, ${conversation.user_id})" class="flex-1 rounded-lg bg-red-600 px-2 py-1.5 text-[10px] font-black text-white hover:bg-red-700 transition">Sil</button>
+                                <button onclick="cancelPrivateConversationDelete(event, ${conversation.user_id})" class="flex-1 rounded-lg bg-gray-100 px-2 py-1.5 text-[10px] font-black text-gray-600 hover:bg-gray-200 transition">Vazgeç</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `).join('') : '<p class="text-xs text-gray-400 italic text-center py-8">Henüz özel sohbet yok.</p>';
+        }
+
+        function resetPrivateConversationMenuState(userId) {
+            document.getElementById(`private-menu-actions-${userId}`)?.classList.remove('hidden');
+            document.getElementById(`private-menu-confirm-${userId}`)?.classList.add('hidden');
+        }
+
+        function hasOpenPrivateConversationMenu() {
+            return Boolean(document.querySelector('.private-conversation-menu:not(.hidden)'));
+        }
+
+        function closePrivateConversationMenus(exceptUserId = null) {
+            document.querySelectorAll('.private-conversation-menu').forEach(menu => {
+                const userId = menu.id.replace('private-menu-', '');
+                if (menu.id !== `private-menu-${exceptUserId}`) {
+                    menu.classList.add('hidden');
+                    resetPrivateConversationMenuState(userId);
+                }
+            });
+        }
+
+        function togglePrivateConversationMenu(event, userId) {
+            event.stopPropagation();
+            const menu = document.getElementById(`private-menu-${userId}`);
+            if (!menu) return;
+            const willOpen = menu.classList.contains('hidden');
+            closePrivateConversationMenus(userId);
+            if (willOpen) resetPrivateConversationMenuState(userId);
+            menu.classList.toggle('hidden', !willOpen);
+        }
+
+        document.addEventListener('click', () => closePrivateConversationMenus());
+
+        async function openMessagesModal() {
+            if (!appState.isAuthenticated) {
+                toggleModal('modal-login');
+                return;
+            }
+            const modal = document.getElementById('modal-messages');
+            if (modal.classList.contains('hidden')) {
+                toggleModal('modal-messages');
+            }
+            await refreshPrivateConversations();
+        }
+
+        async function openPrivateChat(userId) {
+            if (!appState.isAuthenticated) {
+                toggleModal('modal-login');
+                return;
+            }
+            if (activePrivateRecipientId !== userId) lastPrivateChatSignature = '';
+            activePrivateRecipientId = userId;
+            await openMessagesModal();
+            await loadPrivateChat(userId);
+        }
+
+        async function loadPrivateChat(userId, options = {}) {
+            activePrivateRecipientId = userId;
+            const header = document.getElementById('private-chat-header');
+            const container = document.getElementById('private-chat-messages');
+            if (!container || privateChatPolling) return;
+            if (!options.silent) {
+                container.innerHTML = '<p class="text-xs text-gray-400 italic text-center py-10">Sohbet yükleniyor...</p>';
+            }
+            privateChatPolling = true;
+            try {
+                const response = await fetch(`/api/private_messages/${userId}`);
+                const result = await response.json();
+                if (!response.ok) {
+                    if (!options.silent) container.innerHTML = `<p class="text-xs text-red-500 font-bold text-center py-10">${escapeHtml(result.message || 'Sohbet yüklenemedi.')}</p>`;
+                    return;
+                }
+                if (header) header.textContent = result.partner.name;
+                const signature = result.messages.map(message => `${message.id}:${message.created_at}`).join('|');
+                if (options.silent && signature === lastPrivateChatSignature) return;
+                const shouldStickToBottom = container.scrollTop + container.clientHeight >= container.scrollHeight - 40;
+                container.innerHTML = result.messages.length ? result.messages.map(message => {
+                    const mine = message.sender_id === currentUserId;
+                    return `<div class="flex ${mine ? 'justify-end' : 'justify-start'}">
+                        <div class="${mine ? 'bg-orange-600 text-white' : 'bg-gray-100 text-gray-700'} max-w-[80%] rounded-2xl px-3 py-2">
+                            <p class="text-sm font-bold whitespace-pre-wrap break-words">${escapeHtml(message.message)}</p>
+                            <p class="${mine ? 'text-orange-100' : 'text-gray-400'} text-[9px] font-black mt-1">${escapeHtml(message.created_at)}</p>
+                        </div>
+                    </div>`;
+                }).join('') : '<p class="text-xs text-gray-400 italic text-center py-10">Henüz mesaj yok.</p>';
+                lastPrivateChatSignature = signature;
+                if (!options.silent || shouldStickToBottom) {
+                    container.scrollTop = container.scrollHeight;
+                }
+                await refreshPrivateConversations({ preserveOpenMenu: options.silent });
+            } finally {
+                privateChatPolling = false;
+            }
+        }
+
+        async function refreshPrivateConversations(options = {}) {
+            const list = document.getElementById('private-conversation-list');
+            if (!list) return;
+            if (options.preserveOpenMenu && hasOpenPrivateConversationMenu()) return;
+            const response = await fetch('/api/private_conversations');
+            if (response.ok) {
+                const conversations = await response.json();
+                list.innerHTML = renderPrivateConversationList(conversations);
+                updateMessageBadge(conversations.reduce((total, conversation) => total + (conversation.unread_count ? 1 : 0), 0));
+            }
+        }
+
+        function resetPrivateChatPanel() {
+            activePrivateRecipientId = null;
+            lastPrivateChatSignature = '';
+            const header = document.getElementById('private-chat-header');
+            const container = document.getElementById('private-chat-messages');
+            const input = document.getElementById('private-chat-input');
+            const error = document.getElementById('private-chat-error');
+            if (header) header.textContent = 'Bir sohbet seçin';
+            if (container) container.innerHTML = '<p class="text-xs text-gray-400 italic text-center py-16">Özel mesajlar burada görünür.</p>';
+            if (input) input.value = '';
+            if (error) error.classList.add('hidden');
+        }
+
+        function showPrivateConversationDeletePrompt(event, userId) {
+            event.stopPropagation();
+            document.getElementById(`private-menu-actions-${userId}`)?.classList.add('hidden');
+            document.getElementById(`private-menu-confirm-${userId}`)?.classList.remove('hidden');
+        }
+
+        function cancelPrivateConversationDelete(event, userId) {
+            event.stopPropagation();
+            resetPrivateConversationMenuState(userId);
+        }
+
+        async function deletePrivateConversation(event, userId) {
+            event.stopPropagation();
+            closePrivateConversationMenus();
+            const response = await fetch(`/api/private_conversations/${userId}`, { method: 'DELETE' });
+            const result = await response.json();
+            if (result.success) {
+                if (activePrivateRecipientId === userId) resetPrivateChatPanel();
+                await refreshPrivateConversations();
+                showScreenNotice('Sohbet silindi');
+            } else {
+                showScreenNotice(result.message || 'Sohbet silinemedi', 'error');
+            }
+        }
+
+        async function reportPrivateConversation(event, userId, userName) {
+            event.stopPropagation();
+            closePrivateConversationMenus();
+            await openUserActions(userId, userName);
+            setTimeout(() => {
+                document.getElementById('user-report-box')?.classList.remove('hidden');
+                document.getElementById('user-report-text')?.focus();
+            }, 0);
+        }
+
+        async function sendPrivateMessage() {
+            const input = document.getElementById('private-chat-input');
+            const error = document.getElementById('private-chat-error');
+            const message = input?.value.trim() || '';
+            if (error) error.classList.add('hidden');
+            if (!activePrivateRecipientId) {
+                if (error) {
+                    error.textContent = 'Önce bir sohbet seçin.';
+                    error.classList.remove('hidden');
+                }
+                return;
+            }
+            if (!message) return;
+            const response = await fetch('/api/private_messages', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ receiver_id: activePrivateRecipientId, message })
+            });
+            const result = await response.json();
+            if (result.success) {
+                input.value = '';
+                await loadPrivateChat(activePrivateRecipientId);
+            } else if (error) {
+                error.textContent = result.message || 'Mesaj gönderilemedi.';
+                error.classList.remove('hidden');
+            }
+        }
+
+        function handlePrivateMessageKey(event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                sendPrivateMessage();
+            }
+        }
+
+        function getTrustBadgeClass(label) {
+            if (label === 'Yüksek') return 'bg-green-100 text-green-700 border-green-200';
+            if (label === 'Orta') return 'bg-orange-100 text-orange-700 border-orange-200';
+            return 'bg-gray-100 text-gray-600 border-gray-200';
+        }
+
+        function renderUserProfile(profile) {
+            const trust = profile.user.trust || { label: 'Yeni / düşük veri', score: 0 };
+            const products = profile.products || [];
+            return `
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div class="md:col-span-1 rounded-2xl bg-gray-50 border border-gray-100 p-4">
+                        ${profile.user.profile_image ? `<img src="${escapeHtml(profile.user.profile_image)}" class="h-24 w-24 rounded-2xl object-cover bg-gray-100 mb-3">` : `<div class="h-24 w-24 rounded-2xl bg-orange-100 text-orange-600 flex items-center justify-center text-3xl font-black mb-3">${escapeHtml((profile.user.name || 'K').charAt(0).toUpperCase())}</div>`}
+                        <h3 class="text-lg font-black text-gray-800">${escapeHtml(profile.user.name)}</h3>
+                        <p class="text-[11px] text-gray-400 font-bold mt-1"><i class="fa-solid fa-location-dot mr-1"></i>${escapeHtml(profile.user.location || 'Konum yok')}</p>
+                        <div class="mt-3 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[10px] font-black ${getTrustBadgeClass(trust.label)}">
+                            <i class="fa-solid fa-shield-halved"></i> Güven: ${escapeHtml(trust.label)} (${trust.score}/100)
+                        </div>
+                        ${profile.user.badges && profile.user.badges.length ? `<div class="mt-3 flex flex-wrap gap-1">${profile.user.badges.map(badge => `<span class="bg-indigo-50 text-indigo-700 border border-indigo-100 px-2 py-1 rounded-full text-[9px] font-black">${escapeHtml(badge.label)}</span>`).join('')}</div>` : ''}
+                    </div>
+                    <div class="md:col-span-2 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        ${[
+                            ['Güven', `${trust.score}/100`],
+                            ['İlan', profile.stats.activeProducts],
+                            ['Toplam', profile.stats.totalProducts],
+                            ['Satış', profile.stats.completedSales],
+                            ['Puan', profile.user.rating && profile.user.rating.count ? profile.user.rating.average : '-'],
+                            ['Yorum', profile.stats.ratingCount],
+                            ['Doğrulama', profile.user.phone_verified ? 'Var' : 'Yok'],
+                            ['Aktif', products.length]
+                        ].map(item => `
+                            <div class="rounded-2xl bg-white border border-gray-100 p-3">
+                                <p class="text-[9px] font-black text-gray-400 uppercase">${item[0]}</p>
+                                <p class="text-lg font-black text-gray-800 mt-1">${escapeHtml(item[1])}</p>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+                <div class="mt-5">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="text-sm font-black text-gray-800">İlanları</h3>
+                        <span class="text-[10px] font-black text-gray-400">${products.length} aktif ilan</span>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        ${products.length ? products.map(product => `
+                            <button onclick="openUserProfileProduct(${product.id})" class="text-left rounded-2xl border border-gray-100 bg-white overflow-hidden hover:border-orange-200 hover:shadow-md transition">
+                                <div class="flex gap-3">
+                                    <img src="${escapeHtml(product.img || '')}" class="h-24 w-28 object-cover bg-gray-100">
+                                    <div class="min-w-0 flex-1 p-3 pl-0">
+                                        <p class="text-sm font-black text-gray-800 truncate">${escapeHtml(product.title)}</p>
+                                        <p class="text-[10px] text-gray-400 font-bold mt-1 truncate"><i class="fa-solid fa-location-dot mr-1"></i>${escapeHtml(product.location || 'Konum yok')}</p>
+                                        <p class="text-xs font-black text-orange-600 mt-2">${Number(product.currentBid || 0).toLocaleString()} ₺</p>
+                                        <p class="text-[9px] font-black text-gray-400 mt-1">${escapeHtml(getRemainingTime(product.endTime))}</p>
+                                    </div>
+                                </div>
+                            </button>
+                        `).join('') : '<p class="col-span-full text-center text-xs text-gray-400 italic py-8 bg-gray-50 rounded-2xl">Aktif ilan yok.</p>'}
+                    </div>
+                </div>
+            `;
+        }
+
+        function openUserProfileProduct(productId) {
+            document.getElementById('modal-user-actions')?.classList.add('hidden');
+            showDetails(productId);
+        }
+
+        async function openUserActions(userId, userName) {
+            if (!appState.isAuthenticated) {
+                toggleModal('modal-login');
+                return;
+            }
+            if (userId === currentUserId) return;
+            activeUserActionId = userId;
+            activeUserActionName = userName || 'Kullanıcı';
+            document.getElementById('user-action-name').textContent = activeUserActionName;
+            document.getElementById('user-profile-content').innerHTML = '<p class="text-center text-sm text-gray-400 py-10">Profil yükleniyor...</p>';
+            document.getElementById('user-report-box').classList.add('hidden');
+            document.getElementById('user-report-text').value = '';
+            document.getElementById('user-report-error').classList.add('hidden');
+            const modal = document.getElementById('modal-user-actions');
+            if (modal.classList.contains('hidden')) toggleModal('modal-user-actions');
+            const response = await fetch(`/api/users/${userId}/public_profile`);
+            const result = await response.json();
+            if (result.success) {
+                activeUserActionName = result.user.name || activeUserActionName;
+                document.getElementById('user-action-name').textContent = activeUserActionName;
+                document.getElementById('user-profile-content').innerHTML = renderUserProfile(result);
+            } else {
+                document.getElementById('user-profile-content').innerHTML = `<p class="text-center text-sm text-red-500 font-bold py-10">${escapeHtml(result.message || 'Profil yüklenemedi.')}</p>`;
+            }
+        }
+
+        async function startUserActionChat() {
+            const userId = activeUserActionId;
+            document.getElementById('modal-user-actions').classList.add('hidden');
+            if (userId) await openPrivateChat(userId);
+        }
+
+        function toggleUserReportBox() {
+            document.getElementById('user-report-box')?.classList.toggle('hidden');
+        }
+
+        async function submitUserReport() {
+            const reason = document.getElementById('user-report-text').value.trim();
+            const error = document.getElementById('user-report-error');
+            error.classList.add('hidden');
+            if (reason.length < 5) {
+                error.textContent = 'Şikayet nedeni en az 5 karakter olmalıdır.';
+                error.classList.remove('hidden');
+                return;
+            }
+            const response = await fetch('/api/report_user', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ user_id: activeUserActionId, reason })
+            });
+            const result = await response.json();
+            if (result.success) {
+                document.getElementById('modal-user-actions').classList.add('hidden');
+                showScreenNotice('Şikayet gönderildi');
+            } else {
+                error.textContent = result.message || 'Şikayet gönderilemedi.';
+                error.classList.remove('hidden');
+            }
+        }
+
         async function openProfileModal() {
             toggleModal('modal-profile');
             const content = document.getElementById('profile-content');
@@ -1149,13 +1784,21 @@
             content.innerHTML = `
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
                     <div class="md:col-span-1 bg-orange-50 border border-orange-100 rounded-2xl p-4">
+                        <div class="flex items-start gap-3">
+                            ${profile.user.profile_image ? `<img id="profile-photo-preview" src="${escapeHtml(profile.user.profile_image)}" class="h-24 w-24 rounded-2xl object-cover bg-white border border-orange-100">` : `<div id="profile-photo-preview" class="h-24 w-24 rounded-2xl bg-white border border-orange-100 text-orange-600 flex items-center justify-center text-3xl font-black">${escapeHtml((profile.user.name || 'K').charAt(0).toUpperCase())}</div>`}
+                            <div class="flex-1">
                         <p class="text-xl font-black text-gray-800">${escapeHtml(profile.user.name)}</p>
                         <p class="text-xs text-gray-500 font-bold mt-1">${escapeHtml(profile.user.email)}</p>
                         <p class="text-xs text-gray-500 font-bold mt-1">${escapeHtml(profile.user.phone || '')}</p>
                         <p class="text-xs text-gray-500 font-bold mt-1">${escapeHtml(profile.user.location || 'Konum yok')}</p>
+                            </div>
+                        </div>
+                        <div class="mt-3">
+                            <input id="profile-photo-input" type="file" accept="image/*" class="hidden" onchange="uploadProfilePhoto(this)">
+                            <button onclick="document.getElementById('profile-photo-input').click()" class="w-full bg-white hover:bg-orange-100 text-orange-700 border border-orange-100 py-2 rounded-xl text-xs font-black transition"><i class="fa-solid fa-camera mr-2"></i>Profil Fotoğrafı Ekle / Değiştir</button>
+                        </div>
                         <div class="flex flex-wrap gap-1 mt-3">
-                            ${profile.user.phone_verified ? '<span class="bg-green-100 text-green-700 text-[9px] font-black px-2 py-1 rounded-full">Telefon doğrulu</span>' : ''}
-                            ${profile.user.email_verified ? '<span class="bg-green-100 text-green-700 text-[9px] font-black px-2 py-1 rounded-full">E-posta doğrulu</span>' : ''}
+                            ${profile.user.phone_verified ? '<span class="bg-green-100 text-green-700 text-[9px] font-black px-2 py-1 rounded-full">Telefon Doğrulandı</span>' : ''}
                             ${profile.user.chat_banned ? '<span class="bg-red-100 text-red-700 text-[9px] font-black px-2 py-1 rounded-full">Sohbet kısıtlı</span>' : ''}
                             <span class="bg-yellow-100 text-yellow-700 text-[9px] font-black px-2 py-1 rounded-full"><i class="fa-solid fa-star"></i> ${profile.user.rating.average || 0} (${profile.user.rating.count || 0})</span>
                         </div>
@@ -1186,12 +1829,51 @@
                         `).join('') : '<p class="text-xs text-gray-400 italic">Henüz favori ilan yok.</p>'}
                     </div>
                 </div>
+                <div class="mt-6">
+                    <p class="text-sm font-black text-gray-700 mb-3">Kayitli aramalar</p>
+                    <div class="space-y-2">
+                        ${(profile.savedSearches || []).length ? profile.savedSearches.map(search => `
+                            <div class="bg-gray-50 border border-gray-100 rounded-2xl p-3 flex items-center justify-between gap-3">
+                                <div>
+                                    <p class="text-xs font-black text-gray-800">${escapeHtml(search.name)}</p>
+                                    <p class="text-[10px] text-gray-400 mt-1">${[search.query, search.category, search.brand, search.location].filter(Boolean).map(escapeHtml).join(' / ') || 'Tum ilanlar'}</p>
+                                </div>
+                                <button onclick="deleteSavedSearch(${search.id})" class="text-red-500 hover:text-red-700 w-8 h-8 rounded-lg hover:bg-red-50"><i class="fa-solid fa-trash-can"></i></button>
+                            </div>
+                        `).join('') : '<p class="text-xs text-gray-400 italic">Kayitli arama yok.</p>'}
+                    </div>
+                </div>
                 <div class="mt-6 bg-indigo-50 border border-indigo-100 rounded-2xl p-4">
                     <p class="text-sm font-black text-indigo-900 mb-2">İtiraz / destek talebi</p>
                     <textarea id="appeal-message" class="w-full border border-indigo-100 rounded-xl p-3 text-sm h-24" placeholder="Adminin incelemesi için mesajınızı yazın"></textarea>
                     <button onclick="sendAppeal()" class="mt-2 bg-indigo-900 text-white px-4 py-2 rounded-xl text-xs font-black">Gönder</button>
                 </div>
             `;
+        }
+
+        async function uploadProfilePhoto(input) {
+            const file = input?.files?.[0];
+            if (!file) return;
+            if (!file.type.startsWith('image/')) {
+                showScreenNotice('Lütfen bir görsel seçin', 'error');
+                return;
+            }
+            const image = await readImageFile(file);
+            const response = await fetch('/api/profile/photo', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ image })
+            });
+            const result = await response.json();
+            if (!result.success) {
+                showScreenNotice(result.message || 'Profil fotoğrafı yüklenemedi', 'error');
+                return;
+            }
+            const preview = document.getElementById('profile-photo-preview');
+            if (preview) {
+                preview.outerHTML = `<img id="profile-photo-preview" src="${escapeHtml(result.image_url)}" class="h-24 w-24 rounded-2xl object-cover bg-white border border-orange-100">`;
+            }
+            showScreenNotice('Profil fotoğrafı güncellendi');
         }
 
         function toggleReportBox(id) {
@@ -1328,10 +2010,17 @@
         }
 
         function toggleSidebar() { document.getElementById('sidebar').classList.toggle('sidebar-closed'); document.getElementById('sidebar-overlay').classList.toggle('hidden'); }
-        function showMainPage() { activeDetailId = null; activeDetailImageIndex = 0; document.getElementById('main-page').classList.remove('hidden'); document.getElementById('detail-page').classList.add('hidden'); }
+        function showMainPage() { activeDetailId = null; activeDetailImageIndex = 0; lastProductChatSignature = ''; document.getElementById('main-page').classList.remove('hidden'); document.getElementById('detail-page').classList.add('hidden'); }
         function toggleModal(id) { document.getElementById(id).classList.toggle('hidden'); }
         function openListingModal() { toggleModal(appState.isAuthenticated ? 'modal-ilan' : 'modal-login'); }
-        function getRemainingTime(et) { const d = et - Date.now(); if(d<=0) return "DOLDU"; return `${Math.floor(d/3600000)}s ${Math.floor((d%3600000)/60000)}d`; }
+        function getRemainingTime(et) {
+            const d = et - Date.now();
+            if (d <= 0) return "DOLDU";
+            const days = Math.floor(d / 86400000);
+            const hours = Math.floor((d % 86400000) / 3600000);
+            const minutes = Math.floor((d % 3600000) / 60000);
+            return `${days} gün ${hours} saat ${minutes} dakika`;
+        }
         function handleSearch() { const q = document.getElementById('search-input').value.toLowerCase(); currentViewMode = q ? { type: 'search', value: q } : { type: 'all' }; renderCurrentView(); }
         
         function sortProducts(t) { 
@@ -1388,10 +2077,65 @@
         function readImageFile(file) {
             return new Promise((resolve, reject) => {
                 const reader = new FileReader();
-                reader.onload = () => resolve(reader.result);
+                reader.onload = () => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        const maxSide = 1200;
+                        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+                        canvas.width = Math.max(1, Math.round(img.width * scale));
+                        canvas.height = Math.max(1, Math.round(img.height * scale));
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        resolve(canvas.toDataURL('image/jpeg', 0.82));
+                    };
+                    img.onerror = () => resolve(reader.result);
+                    img.src = reader.result;
+                };
                 reader.onerror = reject;
                 reader.readAsDataURL(file);
             });
+        }
+
+        function getListingDraftPayload() {
+            return {
+                category: document.getElementById('new-cat').value,
+                brand: document.getElementById('new-brand').value,
+                title: document.getElementById('new-title').value,
+                desc: document.getElementById('new-desc').value,
+                condition: document.getElementById('new-condition').value,
+                exchangeOpen: document.getElementById('exchange-open').checked,
+                startFromOne: document.getElementById('start-from-one').checked,
+                price: document.getElementById('new-price').value,
+                duration: document.getElementById('new-duration-days').value
+            };
+        }
+
+        function saveListingDraft(silent = false) {
+            localStorage.setItem('listingDraft', JSON.stringify(getListingDraftPayload()));
+            if (!silent) showScreenNotice("Taslak kaydedildi");
+        }
+
+        function loadListingDraft() {
+            const rawDraft = localStorage.getItem('listingDraft');
+            if (!rawDraft) {
+                showScreenNotice("Kayitli taslak yok", "error");
+                return;
+            }
+            const draft = JSON.parse(rawDraft);
+            document.getElementById('new-cat').value = draft.category || document.getElementById('new-cat').value;
+            updateSubCategories();
+            document.getElementById('new-brand').value = draft.brand || document.getElementById('new-brand').value;
+            document.getElementById('new-title').value = draft.title || '';
+            document.getElementById('new-desc').value = draft.desc || '';
+            document.getElementById('new-condition').value = draft.condition || '';
+            document.getElementById('exchange-open').checked = Boolean(draft.exchangeOpen);
+            document.getElementById('start-from-one').checked = Boolean(draft.startFromOne);
+            document.getElementById('new-price').value = draft.price || '';
+            document.getElementById('new-duration-days').value = draft.duration || String(siteSettings.default_duration_days || 7);
+            handleOneLiraOption(document.getElementById('start-from-one'));
+            if (draft.price) document.getElementById('new-price').value = draft.price;
+            showScreenNotice("Taslak yuklendi");
         }
 
         async function addListing() {
@@ -1399,6 +2143,8 @@
             const titleInput = document.getElementById('new-title');
             const productTitle = titleInput.value.trim();
             if (productTitle === "") { showScreenNotice("Ürün başlığı zorunludur", "error"); titleInput.focus(); return; }
+            const conditionInput = document.getElementById('new-condition');
+            if (!conditionInput.value) { showScreenNotice("Ürün durumunu seçmelisiniz", "error"); conditionInput.focus(); return; }
 
             const imageInputs = Array.from(document.querySelectorAll('.new-img-input'));
             const selectedFiles = imageInputs.map(input => input.files[0]).filter(Boolean);
@@ -1422,6 +2168,8 @@
                     brand: s.value, 
                     maxPrice: s.dataset.max, 
                     desc: document.getElementById('new-desc').value, 
+                    condition: conditionInput.value,
+                    exchangeOpen: document.getElementById('exchange-open').checked,
                     startPrice: startPrice, 
                     startFromOne: startFromOne,
                     durationDays: document.getElementById('new-duration-days').value,
@@ -1435,12 +2183,15 @@
                 document.getElementById('image-preview-list').innerHTML = "";
                 document.getElementById('new-title').value = "";
                 document.getElementById('new-desc').value = "";
+                document.getElementById('new-condition').value = "";
+                document.getElementById('exchange-open').checked = false;
                 document.getElementById('new-price').value = "";
+                localStorage.removeItem('listingDraft');
                 await fetchProducts();
                 await loadNotifications();
-                showScreenNotice("İlan yayınlandı");
+                showScreenNotice("İlan admin onayına gönderildi");
             }
-            else { showScreenNotice(result.message || "İlan yayınlanamadı", "error"); }
+            else { showScreenNotice(result.message || "İlan gönderilemedi", "error"); }
         }
         function updateCounts() { /* Sayım logic */ }
         function toggleSubmenu(e) { e.classList.toggle('open'); e.nextElementSibling.classList.toggle('open'); }
